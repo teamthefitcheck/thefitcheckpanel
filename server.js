@@ -52,6 +52,7 @@ async function connectMongo() {
     mdb.collection('order_stage').createIndex({ shopify_id: 1 }),
     mdb.collection('return_requests').createIndex({ request_id: 1 }, { unique: true }),
     mdb.collection('audit_log').createIndex({ created_at: -1 }),
+    mdb.collection('shipsagar_cron_log').createIndex({ started_at: -1 }),
   ]);
 }
 
@@ -2955,13 +2956,23 @@ async function _runShipsagarSyncInner({ orderIds, manual } = {}) {
   log(summary);
 
   // Persist cron log (last 30 kept)
-  const reportDoc = { started_at: startedAt, finished_at: new Date(), checked, updated, errors, lines: logLines.filter(l => !l.startsWith('✓')), stage_changes: stageChanges, triggered_by: manual ? 'manual' : 'cron' };
-  await mdb.collection('shipsagar_cron_log').insertOne(reportDoc);
-  const all = await mdb.collection('shipsagar_cron_log').find({}, { projection: { _id: 1 } }).sort({ started_at: -1 }).toArray();
-  if (all.length > 30 && !ssLogActive()) {
-    const toDelete = all.slice(30).map(d => d._id);
-    await mdb.collection('shipsagar_cron_log').deleteMany({ _id: { $in: toDelete } });
-  }
+  try {
+    const reportDoc = { started_at: startedAt, finished_at: new Date(), checked, updated, errors, lines: logLines.filter(l => !l.startsWith('✓')), stage_changes: stageChanges, triggered_by: manual ? 'manual' : 'cron' };
+    await mdb.collection('shipsagar_cron_log').insertOne(reportDoc);
+    if (!ssLogActive()) {
+      // Find the 30th-newest log's started_at as a cutoff, then delete anything
+      // older than it directly — avoids pulling/sorting the whole (possibly huge) collection.
+      const cutoffDoc = await mdb.collection('shipsagar_cron_log')
+        .find({}, { projection: { started_at: 1 } })
+        .sort({ started_at: -1 })
+        .skip(29)
+        .limit(1)
+        .toArray();
+      if (cutoffDoc[0]) {
+        await mdb.collection('shipsagar_cron_log').deleteMany({ started_at: { $lt: cutoffDoc[0].started_at } });
+      }
+    }
+  } catch (e) { log(`❌  cron log persist/cleanup error: ${e.message}`); }
 
   // Send admin email summary if anything changed or errored
   if (updated > 0 || errors > 0) {
