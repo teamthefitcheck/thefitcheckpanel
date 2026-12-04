@@ -3651,13 +3651,22 @@ connectMongo().then(async () => {
       runHoldCheck();
       setInterval(runHoldCheck, 6 * 60 * 60 * 1000);
 
-      // ShipSagar AWB tracking — every 30 min, only if credentials connected
-      mdb.collection('shipping_creds').findOne({ partner: 'shipsagar' }).then(creds => {
-        if (!creds) return;
-        runShipsagarSync();
-        setInterval(runShipsagarSync, 30 * 60 * 1000);
-        console.log('✅  ShipSagar auto-sync enabled (every 30 min)');
-      }).catch(()=>{});
+      // ShipSagar AWB tracking — every 30 min. Re-checks credentials on every tick
+      // instead of once at boot, so a transient DB hiccup during startup (or the
+      // connection being set up after boot) can never permanently disable it, and
+      // any failure is actually logged instead of being swallowed silently.
+      const shipsagarAutoSyncTick = async () => {
+        try {
+          const creds = await mdb.collection('shipping_creds').findOne({ partner: 'shipsagar' });
+          if (!creds) { console.log('[shipsagar-sync] auto-sync tick skipped — no ShipSagar credentials connected'); return; }
+          await runShipsagarSync();
+        } catch (e) {
+          console.error('[shipsagar-sync] auto-sync tick error:', e.message);
+        }
+      };
+      shipsagarAutoSyncTick();
+      setInterval(shipsagarAutoSyncTick, 30 * 60 * 1000);
+      console.log('✅  ShipSagar auto-sync scheduled (every 30 min, re-checks connection each run)');
     }, 30000);
     console.log('✅  Tracking auto-sync enabled (every 2 hours)');
     console.log('✅  Order DB refresh enabled (every 30 min)');
