@@ -3063,7 +3063,8 @@ function BulkShipping() {
         <div className="card" style={{padding:30,textAlign:'center',color:'var(--text-muted)'}}>No pending orders to ship 🎉</div>
       ) : (() => {
         const expressCount = orders.filter(o=>o.isExpress).length;
-        const tableOrders = tableTab==='express' ? orders.filter(o=>o.isExpress) : orders;
+        const tableOrders = (tableTab==='express' ? orders.filter(o=>o.isExpress) : orders)
+          .slice().sort((a,b)=> (b.isExpress?1:0) - (a.isExpress?1:0));
         return (
         <div>
           {expressCount>0 && (
