@@ -1689,7 +1689,7 @@ function OrderModal({ order: initOrder, token: adminToken, onClose, onUpdated })
                 {showShip && (
                   <div className="od-sub">
                     <div className="grid-2">
-                      <div className="field"><label>Partner</label><select value={partner} onChange={e=>setPartner(e.target.value)}><option value="delhivery">Delhivery</option><option value="shiprocket">Shiprocket</option></select></div>
+                      <div className="field"><label>Partner</label><select value={partner} onChange={e=>setPartner(e.target.value)}><option value="delhivery">Delhivery</option><option value="shiprocket">Shiprocket</option><option value="shipmozo">ShipMozo</option></select></div>
                       <div className="field"><label>Mode</label><select value={shipMode} onChange={e=>setMode(e.target.value)}><option value="Surface">Surface</option><option value="Express">Express</option></select></div>
                     </div>
                     <div style={{display:'grid',gridTemplateColumns:'repeat(4,1fr)',gap:10}}>
@@ -2101,6 +2101,7 @@ function RRModal({ rr, onClose }) {
             <select value={partner} onChange={e=>setPartner(e.target.value)} style={{width:180}}>
               <option value="delhivery">Delhivery</option>
               <option value="shiprocket">Shiprocket</option>
+              <option value="shipmozo">ShipMozo</option>
             </select>
           </div>
           <div style={{display:'flex',gap:8,flexWrap:'wrap'}}>
@@ -2445,7 +2446,8 @@ function Shipping() {
   const delhiveryFields=[['API Token','api_token','Your Delhivery API token'],['Pickup Location Name','pickup_location','Warehouse name on Delhivery'],['Company Name','company_name','Your brand/company name'],['Return Address','return_address','Warehouse address'],['Return City','return_city','City'],['Return State','return_state','State'],['Return Pincode','return_pincode','Pincode'],['Return Phone','return_phone','Contact number']];
   const shiprocketFields=[['Email','email','Shiprocket account email'],['Password','password','Shiprocket account password'],['Pickup Location','pickup_location','Pickup location name'],['Company Name','company_name','Your brand name']];
   const shipsagarFields=[['API Key (Token)','api_key','Your ShipSagar API token'],['Client Code','client_code','Your ShipSagar client code'],['Admin Email','admin_email','Account admin email'],['Admin Phone','admin_phone','Account admin phone']];
-  const fields = partner==='delhivery'?delhiveryFields:partner==='shiprocket'?shiprocketFields:shipsagarFields;
+  const shipmozoFields=[['Public Key','public_key','Your ShipMozo public key'],['Private Key','private_key','Your ShipMozo private key'],['Warehouse ID','warehouse_id','Warehouse ID from your ShipMozo panel'],['Return Pincode','return_pincode','Pickup pincode (optional if Warehouse ID is set)']];
+  const fields = partner==='delhivery'?delhiveryFields:partner==='shiprocket'?shiprocketFields:partner==='shipmozo'?shipmozoFields:shipsagarFields;
 
   useEffect(()=>{ apiFetch('/admin/shipping-creds').then(d=>setCreds(d||[])); },[]);
 
@@ -2470,6 +2472,7 @@ function Shipping() {
             <select value={partner} onChange={e=>{setPartner(e.target.value);setForm({});}}>
               <option value="delhivery">Delhivery</option>
               <option value="shiprocket">Shiprocket</option>
+              <option value="shipmozo">ShipMozo</option>
               <option value="shipsagar">ShipSagar (multi-courier AWB tracking)</option>
             </select>
           </div>
@@ -2511,7 +2514,7 @@ function BSCourierBadge({ name, size=22 }) {
   const m = BS_COURIER_META[name] || { color:'#64748b', initials:(name||'?').slice(0,2).toUpperCase() };
   return <span style={{width:size,height:size,borderRadius:'50%',background:m.color,color:m.dark?'#111':'#fff',fontSize:size*0.4,fontWeight:800,display:'flex',alignItems:'center',justifyContent:'center',flex:'none',letterSpacing:-0.5}}>{m.initials}</span>;
 }
-const BS_PARTNER_LABEL = { shiprocket:'Shiprocket', delhivery:'Delhivery' };
+const BS_PARTNER_LABEL = { shiprocket:'Shiprocket', delhivery:'Delhivery', shipmozo:'ShipMozo' };
 
 function BulkShipping() {
   const [orders, setOrders] = useState(null);
@@ -2552,7 +2555,7 @@ function BulkShipping() {
   const load = () => {
     setOrders(null);
     apiFetch('/admin/orders/pending-shipment').then(d => setOrders(d.orders || [])).catch(() => { setOrders([]); setMsg({type:'error', text:'Failed to load pending orders.'}); });
-    apiFetch('/admin/shipping-creds').then(d => setConnPartners((d||[]).map(p=>p.partner).filter(p=>p==='shiprocket'||p==='delhivery'))).catch(()=>{});
+    apiFetch('/admin/shipping-creds').then(d => setConnPartners((d||[]).map(p=>p.partner).filter(p=>p==='shiprocket'||p==='delhivery'||p==='shipmozo'))).catch(()=>{});
     apiFetch('/admin/bulk-ship/known-couriers').then(d => setKnownCouriers(d.couriers || [])).catch(()=>{});
     apiFetch('/admin/box-presets').then(d => setBoxPresets(d.presets || [])).catch(()=>{});
     apiFetch('/admin/bulk-ship/preferences').then(d => {

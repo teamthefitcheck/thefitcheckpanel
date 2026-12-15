@@ -1376,6 +1376,70 @@ app.delete('/admin/shipping-creds/:partner', adminAuth, async (req, res) => {
   res.json({ ok: true });
 });
 
+// ShipMozo — base: https://shipping-api.com, auth via public-key + private-key
+// headers. Returns HTTP 200 even on business failures (result:"0"), so every
+// call here checks the parsed body, never just r.ok.
+const smSafeJson = async (p) => { const r = await p; const t = await r.text(); try { return { ok: r.ok, data: JSON.parse(t) }; } catch { return { ok: false, data: null, raw: t.slice(0, 400) }; } };
+
+async function shipmozoRateCalculator(smHeaders, { pickupPincode, deliveryPincode, paymentType, codAmount, orderAmount, weightGrams, length, breadth, height }) {
+  if (!pickupPincode || !deliveryPincode) return { error: 'No pickup/delivery pincode available for a rate check.' };
+  const rc = await smSafeJson(fetch('https://shipping-api.com/app/api/v1/rate-calculator', {
+    method: 'POST', headers: smHeaders, body: JSON.stringify({
+      pickup_pincode: String(pickupPincode), delivery_pincode: String(deliveryPincode),
+      payment_type: paymentType || 'PREPAID', shipment_type: 'FORWARD',
+      order_amount: orderAmount || 500, type_of_package: 'SPS', rov_type: 'ROV_OWNER',
+      ...(paymentType === 'COD' ? { cod_amount: String(codAmount || 0) } : {}),
+      weight: weightGrams, dimensions: [{ no_of_box: '1', length: String(length), width: String(breadth), height: String(height) }],
+    }),
+  }));
+  const couriers = rc.data?.data || (Array.isArray(rc.data) ? rc.data : []);
+  if (!Array.isArray(couriers) || !couriers.length) {
+    return { error: rc.data?.message || rc.data?.data?.error || 'No courier serviceable on this pickup→delivery pincode lane.' };
+  }
+  return { couriers };
+}
+
+// Assigns a specific courier_id to an already-pushed order, then pulls the
+// AWB back from get-order-detail.
+async function shipmozoAssignCourierId(smHeaders, smOrderId, courierId, fallbackName) {
+  const assign = await smSafeJson(fetch('https://shipping-api.com/app/api/v1/assign-courier', {
+    method: 'POST', headers: smHeaders, body: JSON.stringify({ order_id: smOrderId, courier_id: parseInt(courierId, 10) }),
+  }));
+  if (assign.data?.result !== '1') {
+    return { error: assign.data?.message || assign.data?.data?.error || 'Courier assignment failed.' };
+  }
+  const od = await smSafeJson(fetch(`https://shipping-api.com/app/api/v1/get-order-detail/${smOrderId}`, { headers: smHeaders }));
+  const sd = od.data?.data?.shipping_details || od.data?.shipping_details || {};
+  const awb = sd.awb_number || assign.data?.data?.awb_number || assign.data?.awb_number;
+  const courier = sd.courier_company || fallbackName;
+  if (awb) return { awb, courier };
+  return { error: 'Courier assigned but AWB not yet available on get-order-detail — check ShipMozo panel.' };
+}
+
+// ShipMozo's own panel-side Auto Assign rule can fail to match a shipment
+// ("Courier rule not matched") even when couriers ARE genuinely serviceable —
+// fall back to rate-calculator (cheapest) + assign-courier instead of failing
+// the whole shipment.
+async function shipmozoManualAssign(smHeaders, smOrderId, opts) {
+  const rc = await shipmozoRateCalculator(smHeaders, opts);
+  if (rc.error) return { error: rc.error };
+  const cheapest = rc.couriers.slice().sort((a, b) => parseFloat(a.total_charges || 1e9) - parseFloat(b.total_charges || 1e9))[0];
+  return shipmozoAssignCourierId(smHeaders, smOrderId, cheapest.id, cheapest.name);
+}
+
+// Vendor creds only store a warehouse_id, not its pincode — look it up from
+// ShipMozo's own warehouse list when there's no directly-saved pincode.
+async function shipmozoPickupPincode(smHeaders, creds) {
+  let pickupPincode = creds.return_pincode || creds.pickup_pincode;
+  if (!pickupPincode && creds.warehouse_id) {
+    const whRes = await smSafeJson(fetch('https://shipping-api.com/app/api/v1/get-warehouses', { headers: smHeaders }));
+    const whList = whRes.data?.data || (Array.isArray(whRes.data) ? whRes.data : []);
+    const match = Array.isArray(whList) ? whList.find(w => String(w.id) === String(creds.warehouse_id)) : null;
+    pickupPincode = match?.pin_code || match?.pincode;
+  }
+  return pickupPincode;
+}
+
 async function getShippingCreds(partner) {
   const row = await mdb.collection('shipping_creds').findOne({ partner });
   if (!row) throw new Error(`${partner} not connected. Go to Settings → Shipping.`);
@@ -1466,6 +1530,66 @@ async function createShipment({ partner, orderId, delivery, pickup, items, weigh
     }).then(r => r.json());
     if (dlRes.packages?.[0]?.waybill) return { awb: dlRes.packages[0].waybill, courier: 'delhivery' };
     throw new Error(dlRes.packages?.[0]?.remarks || dlRes.rmk || JSON.stringify(dlRes));
+
+  } else if (partner === 'shipmozo') {
+    const smPublicKey  = creds.public_key  || '';
+    const smPrivateKey = creds.private_key || creds.api_key || '';
+    if (!smPublicKey || !smPrivateKey) throw new Error('ShipMozo public and private keys required. Go to Shipping Settings.');
+    const smHeaders = { 'Content-Type': 'application/json', 'public-key': smPublicKey, 'private-key': smPrivateKey };
+    const weightGrams = Math.round(parseFloat(weight) * 1000);
+
+    const smPayload = {
+      order_id: orderId, order_date: new Date().toISOString().slice(0, 10),
+      consignee_name: delivery.name || 'Customer',
+      consignee_phone: (delivery.phone || '').replace(/\D/g, '').slice(-10),
+      consignee_email: delivery.email || '',
+      consignee_address_line_one: delivery.address1 || '',
+      consignee_address_line_two: delivery.address2 || '',
+      consignee_pin_code: String(delivery.zip || ''),
+      consignee_city: delivery.city || '',
+      consignee_state: delivery.state || '',
+      // ShipMozo's push-order API requires product_detail as an ARRAY of
+      // objects, not a joined free-text string.
+      product_detail: items.map(it => ({
+        name: it.title, sku_number: (it.sku || String(it.id || '')).slice(0, 40) || (it.title || '').slice(0, 40),
+        quantity: it.quantity || 1, unit_price: parseFloat(it.price || 0) || 1,
+      })),
+      payment_type: cod ? 'COD' : 'PREPAID',
+      cod_amount: cod ? String(codAmt) : '0',
+      weight: String(weightGrams), length: String(length), width: String(breadth), height: String(height),
+      type_of_package: 'SPS',
+      ...(warehouseId || creds.warehouse_id ? { warehouse_id: warehouseId || creds.warehouse_id } : {}),
+    };
+
+    const pushResult = await smSafeJson(fetch('https://shipping-api.com/app/api/v1/push-order', {
+      method: 'POST', headers: smHeaders, body: JSON.stringify(smPayload),
+    }));
+    if (!pushResult.data) throw new Error(`ShipMozo returned non-JSON: ${pushResult.raw}`);
+    const smOrderId = pushResult.data?.order_id || pushResult.data?.data?.order_id;
+    if (!smOrderId) throw new Error(pushResult.data?.message || pushResult.data?.data?.error || JSON.stringify(pushResult.data));
+
+    const assignResult = await smSafeJson(fetch('https://shipping-api.com/app/api/v1/auto-assign-order', {
+      method: 'POST', headers: smHeaders, body: JSON.stringify({ order_id: smOrderId }),
+    }));
+    const awbNum = assignResult.data?.awb_number || assignResult.data?.data?.awb_number
+      || pushResult.data?.awb_number || pushResult.data?.data?.awb_number;
+    const smCourierName = assignResult.data?.courier_company || assignResult.data?.data?.courier_company
+      || assignResult.data?.courier_company_service || assignResult.data?.data?.courier_company_service || '';
+    if (awbNum) return { awb: awbNum, courier: smCourierName || 'shipmozo' };
+
+    // Auto-assign depends on a panel-side rule actually matching this order —
+    // fall back to rate-calculator + assign-courier (cheapest) instead of
+    // failing the whole shipment.
+    const manual = await shipmozoManualAssign(smHeaders, smOrderId, {
+      pickupPincode: await shipmozoPickupPincode(smHeaders, creds),
+      deliveryPincode: delivery.zip,
+      paymentType: cod ? 'COD' : 'PREPAID',
+      codAmount: codAmt, orderAmount: items.reduce((s, it) => s + (it.price || 0) * (it.quantity || 1), 0),
+      weightGrams, length, breadth, height,
+    });
+    if (manual.awb) return { awb: manual.awb, courier: manual.courier || 'shipmozo' };
+    const smMsg = assignResult.data?.message || pushResult.data?.message || '';
+    throw new Error(`ShipMozo order pushed (ID: ${smOrderId}) but AWB not yet assigned. ${smMsg}. Manual fallback: ${manual.error || 'failed'}.`);
   }
   throw new Error('Unsupported partner: ' + partner);
 }
@@ -1524,7 +1648,7 @@ app.post('/staff/orders/:id/create-shipment', staffAuth, async (req, res) => {
 // CROSCROW marketplace panel's bulk-ship tool, adapted for a single-store
 // shop (no per-vendor split: a "shipment" here is simply the whole order).
 const KNOWN_COURIERS = ['Delhivery', 'Delhivery Surface', 'Delhivery Express', 'Bluedart', 'Ekart', 'Xpressbees', 'Shadowfax', 'DTDC', 'Ecom Express', 'India Post', 'Amazon Shipping'];
-const PARTNER_LABEL = { shiprocket: 'Shiprocket', delhivery: 'Delhivery' };
+const PARTNER_LABEL = { shiprocket: 'Shiprocket', delhivery: 'Delhivery', shipmozo: 'ShipMozo' };
 
 function courierMatchesPriority(optionName, priorityName) {
   const a = (optionName || '').toLowerCase();
@@ -1637,12 +1761,27 @@ async function rateCheckForPartner(partner, { destPin, originPin, weight, length
       charge: parseFloat(c.rate ?? c.freight_charge ?? c.charge_with_tax ?? 0) || 0,
     }));
   }
+  if (partner === 'shipmozo') {
+    const smPublicKey = creds.public_key || '';
+    const smPrivateKey = creds.private_key || creds.api_key || '';
+    if (!smPublicKey || !smPrivateKey) return [];
+    const smHeaders = { 'Content-Type': 'application/json', 'public-key': smPublicKey, 'private-key': smPrivateKey };
+    const pickupPincode = await shipmozoPickupPincode(smHeaders, creds);
+    if (!pickupPincode || !destPin) return [];
+    const result = await shipmozoRateCalculator(smHeaders, {
+      pickupPincode, deliveryPincode: destPin,
+      paymentType: isCod ? 'COD' : 'PREPAID', codAmount: isCod ? orderAmount : 0, orderAmount,
+      weightGrams: Math.round((parseFloat(weight) || 0.5) * 1000), length, breadth, height,
+    });
+    if (result.error) return [];
+    return result.couriers.map(c => ({ courier_id: c.id, courier_name: c.name, charge: parseFloat(c.total_charges) || 0 }));
+  }
   return [];
 }
 
 async function gatherOrderOptions(shopifyIds, { weight, length, breadth, height }) {
   const connRows = await mdb.collection('shipping_creds').find({}, { projection: { partner: 1, _id: 0 } }).toArray();
-  const connectedPartners = connRows.map(r => r.partner).filter(p => p === 'shiprocket' || p === 'delhivery');
+  const connectedPartners = connRows.map(r => r.partner).filter(p => p === 'shiprocket' || p === 'delhivery' || p === 'shipmozo');
   if (!connectedPartners.length) { const e = new Error('No shipping partner connected.'); e.status = 400; throw e; }
 
   const orders = await mdb.collection('orders').find(
