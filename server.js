@@ -231,6 +231,14 @@ function normaliseOrderREST(o) {
     discount_codes:      (o.discount_codes || []).map(d => ({ code: d.code, amount: parseFloat(d.amount || 0), type: d.type })),
     financial_status:    (o.financial_status || '').toLowerCase(),
     fulfillment_status:  (o.fulfillment_status || '').toLowerCase(),
+    // Customer's own checkout shipping choice (Shopify's real shipping_lines
+    // title) — used to detect Express/Super Express orders for the bulk-ship
+    // air-only-courier enforcement. "COD Charges" is a separate surcharge
+    // line, never the actual mode.
+    shipping_method: (() => {
+      const l = (o.shipping_lines || []).find(sl => !/^cod\b/i.test(sl.title || ''));
+      return l?.title || '';
+    })(),
     email:               o.email || o.contact_email || '',
     phone:               o.phone || '',
     tags:                o.tags ? o.tags.split(',').map(t => t.trim()).filter(Boolean) : [],
@@ -1507,6 +1515,320 @@ app.post('/staff/orders/:id/create-shipment', staffAuth, async (req, res) => {
     auditLog('staff:' + req.staffUsername, 'create_shipment', req.params.id, result);
     res.json({ ok: true, awb: result.awb, courier: result.courier });
   } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ─── Bulk Shipping ─────────────────────────────────────────────────────────
+// Select many pending orders, check real courier coverage across Shiprocket
+// + Delhivery at once, then either rank a priority list (classic) or build
+// it interactively from actual availability (coverage-first) — mirrors the
+// CROSCROW marketplace panel's bulk-ship tool, adapted for a single-store
+// shop (no per-vendor split: a "shipment" here is simply the whole order).
+const KNOWN_COURIERS = ['Delhivery', 'Delhivery Surface', 'Delhivery Express', 'Bluedart', 'Ekart', 'Xpressbees', 'Shadowfax', 'DTDC', 'Ecom Express', 'India Post', 'Amazon Shipping'];
+const PARTNER_LABEL = { shiprocket: 'Shiprocket', delhivery: 'Delhivery' };
+
+function courierMatchesPriority(optionName, priorityName) {
+  const a = (optionName || '').toLowerCase();
+  const b = (priorityName || '').toLowerCase();
+  if (!a || !b) return false;
+  if (b === 'delhivery surface') return a.includes('delhivery') && a.includes('surface');
+  if (b === 'delhivery express') return a.includes('delhivery') && (a.includes('express') || a.includes('air'));
+  return a.includes(b) || b.includes(a);
+}
+
+// Some aggregators expose the same physical courier as several rate-card
+// entries, one per weight bracket ("Delhivery Air 0.5KG", "...2KG"). Collapse
+// each distinct courier identity down to whichever bracket actually fits.
+function dedupeByWeightBracket(options, requestedWeightKg) {
+  const groups = new Map();
+  const standalone = [];
+  for (const o of options) {
+    const m = (o.courier_name || '').match(/(\d+(?:\.\d+)?)\s*kg/i);
+    const bracketKg = m ? parseFloat(m[1]) : null;
+    if (bracketKg == null) { standalone.push({ ...o, bracketKg: null }); continue; }
+    const base = (o.courier_name || '').replace(/\s*\d+(?:\.\d+)?\s*kg\b/i, '').trim();
+    const key = o.partner + '|' + base;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push({ option: o, bracketKg });
+  }
+  const result = [...standalone];
+  for (const entries of groups.values()) {
+    if (entries.length === 1) { result.push({ ...entries[0].option, bracketKg: entries[0].bracketKg }); continue; }
+    const fitting = entries.filter(e => e.bracketKg >= requestedWeightKg).sort((a, b) => a.bracketKg - b.bracketKg);
+    const best = fitting[0] || entries.slice().sort((a, b) => b.bracketKg - a.bracketKg)[0];
+    result.push({ ...best.option, bracketKg: best.bracketKg });
+  }
+  return result;
+}
+function bracketFitsWeight(bracketKg, requestedWeightKg) {
+  if (bracketKg == null) return true;
+  return bracketKg <= Math.max(requestedWeightKg * 2, requestedWeightKg + 0.5);
+}
+function isAirCourierOption(o) {
+  return /\bair\b/i.test(o.courier_name || '') || o.mode === 'Express';
+}
+function applyAirOnlyEnforcement(perOrder, airOnlyIds) {
+  if (!airOnlyIds || !airOnlyIds.size) return perOrder;
+  return perOrder.map(({ sid, options }) =>
+    airOnlyIds.has(sid) ? { sid, options: options.filter(isAirCourierOption) } : { sid, options }
+  );
+}
+async function runBatched(items, concurrency, fn) {
+  const results = new Array(items.length);
+  let i = 0;
+  async function worker() {
+    while (i < items.length) {
+      const idx = i++;
+      try { results[idx] = await fn(items[idx], idx); }
+      catch (e) { results[idx] = { error: e.message }; }
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(concurrency, items.length) }, worker));
+  return results;
+}
+
+// Rate-check for one order against one connected partner. Shiprocket's
+// serviceability endpoint surfaces real coverage across many couriers at
+// once; Delhivery is a direct account so it only ever offers its own two
+// modes (Surface / Express).
+async function rateCheckForPartner(partner, { destPin, originPin, weight, length, breadth, height, isCod, orderAmount }) {
+  const creds = await getShippingCreds(partner);
+  if (partner === 'delhivery') {
+    const md = parseFloat(weight) || 0.5;
+    const vol = (parseFloat(length) || 15) * (parseFloat(breadth) || 12) * (parseFloat(height) || 8) / 5000;
+    const chargeable = Math.max(md, vol).toFixed(2);
+    const baseUrl = `https://track.delhivery.com/api/kinko/v1/invoice/charges/.json?ss=Delivered&d_pin=${destPin}&o_pin=${originPin || creds.return_pincode || ''}&cgm=${Math.round(parseFloat(chargeable) * 1000)}&pt=Pre-paid&cod=0`;
+    const headers = { Authorization: `Token ${creds.api_token}` };
+    const [surfRes, exprRes] = await Promise.all([
+      fetch(`${baseUrl}&md=S`, { headers }).then(r => r.json()).catch(() => null),
+      fetch(`${baseUrl}&md=E`, { headers }).then(r => r.json()).catch(() => null),
+    ]);
+    const rates = [
+      surfRes?.[0] ? { courier_name: 'Delhivery Surface', mode: 'Surface', charge: parseFloat(surfRes[0].total_amount) || 0 } : null,
+      exprRes?.[0] ? { courier_name: 'Delhivery Express', mode: 'Express', charge: parseFloat(exprRes[0].total_amount) || 0 } : null,
+    ].filter(Boolean);
+    return rates;
+  }
+  if (partner === 'shiprocket') {
+    const authRes = await fetch('https://apiv2.shiprocket.in/v1/external/auth/login', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ email: creds.email, password: creds.password }),
+    }).then(r => r.json());
+    if (!authRes.token) return [];
+    let pickupPin = creds.pickup_pincode || originPin || '';
+    if (!pickupPin) {
+      const pickupList = await fetch('https://apiv2.shiprocket.in/v1/external/settings/company/pickup', {
+        headers: { Authorization: `Bearer ${authRes.token}` },
+      }).then(r => r.json()).catch(() => null);
+      const match = (pickupList?.data?.shipping_address || []).find(a => (a.pickup_location || '').toLowerCase() === (creds.pickup_location || '').toLowerCase());
+      pickupPin = match?.pin_code || '';
+    }
+    const qs = new URLSearchParams({
+      pickup_postcode: pickupPin || '', delivery_postcode: destPin || '',
+      weight: String(parseFloat(weight) || 0.5), cod: isCod ? '1' : '0',
+    });
+    const srRates = await fetch(`https://apiv2.shiprocket.in/v1/external/courier/serviceability/?${qs.toString()}`, {
+      headers: { Authorization: `Bearer ${authRes.token}` },
+    }).then(r => r.json());
+    const couriers = srRates?.data?.available_courier_companies || [];
+    return couriers.map(c => ({
+      courier_id: c.courier_company_id,
+      courier_name: c.courier_name,
+      mode: c.air_max_weight ? 'Air' : 'Surface',
+      charge: parseFloat(c.rate ?? c.freight_charge ?? c.charge_with_tax ?? 0) || 0,
+    }));
+  }
+  return [];
+}
+
+async function gatherOrderOptions(shopifyIds, { weight, length, breadth, height }) {
+  const connRows = await mdb.collection('shipping_creds').find({}, { projection: { partner: 1, _id: 0 } }).toArray();
+  const connectedPartners = connRows.map(r => r.partner).filter(p => p === 'shiprocket' || p === 'delhivery');
+  if (!connectedPartners.length) { const e = new Error('No shipping partner connected.'); e.status = 400; throw e; }
+
+  const orders = await mdb.collection('orders').find(
+    { shopify_id: { $in: shopifyIds.map(String) } },
+    { projection: { shopify_id: 1, shipping_address: 1, financial_status: 1, total_price: 1, _id: 0 } }
+  ).toArray();
+  const orderMap = Object.fromEntries(orders.map(o => [o.shopify_id, o]));
+
+  const rateCheck = async (sid, partner, attempt = 0) => {
+    const o = orderMap[sid];
+    if (!o) return [];
+    try {
+      return await rateCheckForPartner(partner, {
+        destPin: o.shipping_address?.zip || '',
+        weight, length, breadth, height,
+        isCod: o.financial_status !== 'paid',
+        orderAmount: parseFloat(o.total_price || 500),
+      });
+    } catch (e) {
+      if (attempt < 1) { await new Promise(r => setTimeout(r, 400)); return rateCheck(sid, partner, attempt + 1); }
+      return [];
+    }
+  };
+
+  return runBatched(shopifyIds.map(String), 5, async (sid) => {
+    const perPartner = await Promise.all(connectedPartners.map(async partner => {
+      const rates = await rateCheck(sid, partner);
+      return rates.map(r => ({ partner, courier_id: r.courier_id || null, courier_name: r.courier_name, mode: r.mode || null, charge: r.charge }));
+    }));
+    return { sid, options: dedupeByWeightBracket(perPartner.flat(), weight) };
+  });
+}
+
+app.get('/admin/orders/pending-shipment', adminAuth, async (req, res) => {
+  try {
+    const orders = await mdb.collection('orders').find({
+      fulfillment_status: { $ne: 'fulfilled' },
+      cancelled_at: null,
+    }, { projection: { _id: 0 } }).sort({ created_at: -1 }).toArray();
+    const stages = await mdb.collection('order_stage').find({}, { projection: { shopify_id: 1, awb: 1, stage: 1, _id: 0 } }).toArray();
+    const stageMap = Object.fromEntries(stages.map(s => [s.shopify_id, s]));
+    const TERMINAL = new Set(['cancelled', 'misc', 'rto', 'hold']);
+
+    const candidates = orders.filter(o => {
+      const st = stageMap[o.shopify_id];
+      if (st?.awb) return false;
+      if (st?.stage && TERMINAL.has(st.stage)) return false;
+      return (o.line_items || []).length > 0;
+    });
+
+    const productIds = [...new Set(candidates.flatMap(o => (o.line_items || []).map(li => li.product_id).filter(Boolean)))];
+    const imageMap = {};
+    await runBatched(productIds, 10, async (pid) => {
+      try {
+        const d = await shopifyREST(`/products/${pid}.json?fields=id,image`);
+        imageMap[pid] = d.product?.image?.src || null;
+      } catch {}
+    });
+
+    const result = candidates.map(o => {
+      const shippingMode = o.shipping_method || 'Standard';
+      const isExpress = /express/i.test(shippingMode);
+      const paymentType = o.financial_status === 'paid' ? 'prepaid' : o.financial_status === 'partially_paid' ? 'partial' : 'cod';
+      return {
+        id: o.name, shopifyId: o.shopify_id,
+        customer: o.customer ? `${o.customer.firstName || ''} ${o.customer.lastName || ''}`.trim() : 'Guest',
+        date: (o.created_at || '').split('T')[0],
+        paymentType, remainingCOD: paymentType === 'prepaid' ? 0 : o.total_outstanding || 0,
+        currency: 'INR', shippingMode, isExpress,
+        items: (o.line_items || []).map(li => ({
+          id: li.id, title: li.title, variant: li.variant_title || '', sku: li.sku || '',
+          quantity: li.quantity, price: li.price, image: imageMap[li.product_id] || null,
+        })),
+        shippingAddress: o.shipping_address ? {
+          name: o.shipping_address.name || '', phone: o.shipping_address.phone || '',
+          line1: o.shipping_address.address1 || '', line2: o.shipping_address.address2 || '',
+          city: o.shipping_address.city || '', state: o.shipping_address.province || '',
+          zip: o.shipping_address.zip || '', country: o.shipping_address.country || '',
+        } : null,
+      };
+    });
+    res.json({ orders: result, total: result.length });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.get('/admin/bulk-ship/known-couriers', adminAuth, (req, res) => {
+  res.json({ couriers: KNOWN_COURIERS });
+});
+
+app.post('/admin/bulk-ship/coverage', adminAuth, async (req, res) => {
+  try {
+    const { shopify_ids, weight = 0.5, length = 15, breadth = 12, height = 8, air_only_ids } = req.body || {};
+    if (!Array.isArray(shopify_ids) || !shopify_ids.length) return res.status(400).json({ error: 'shopify_ids required' });
+    let perOrder = await gatherOrderOptions(shopify_ids, { weight, length, breadth, height });
+    perOrder = applyAirOnlyEnforcement(perOrder, new Set((air_only_ids || []).map(String)));
+    res.json({ options: Object.fromEntries(perOrder.map(({ sid, options }) => [sid, options])) });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+
+app.post('/admin/bulk-ship/preview', adminAuth, async (req, res) => {
+  try {
+    const { shopify_ids, courier_priority, weight = 0.5, length = 15, breadth = 12, height = 8, allow_auto_assign = true, air_only_ids } = req.body || {};
+    if (!Array.isArray(shopify_ids) || !shopify_ids.length) return res.status(400).json({ error: 'shopify_ids required' });
+    const priorityList = (Array.isArray(courier_priority) ? courier_priority : []).filter(Boolean);
+    if (!priorityList.length && !allow_auto_assign) return res.status(400).json({ error: 'Add at least one priority courier, or turn on auto-assign.' });
+
+    let perOrder = await gatherOrderOptions(shopify_ids, { weight, length, breadth, height });
+    perOrder = applyAirOnlyEnforcement(perOrder, new Set((air_only_ids || []).map(String)));
+
+    const assignments = [], unresolved = [];
+    for (const { sid, options } of perOrder) {
+      if (!options.length) { unresolved.push(sid); continue; }
+      let chosen = null, tier = null;
+      for (let i = 0; i < priorityList.length; i++) {
+        const matches = options.filter(o => courierMatchesPriority(o.courier_name, priorityList[i]) && bracketFitsWeight(o.bracketKg, weight));
+        if (matches.length) { chosen = matches.slice().sort((a, b) => a.charge - b.charge)[0]; tier = i + 1; break; }
+      }
+      if (chosen) {
+        assignments.push({ shopify_id: sid, partner: chosen.partner, tier, courier_id: chosen.courier_id, courier_name: chosen.courier_name, shipMode: chosen.mode, rate: chosen.charge, option_count: options.length });
+        continue;
+      }
+      if (!allow_auto_assign) { unresolved.push(sid); continue; }
+      const cheapest = options.slice().sort((a, b) => a.charge - b.charge)[0];
+      assignments.push({ shopify_id: sid, partner: cheapest.partner, tier: 'auto', courier_id: null, courier_name: null, shipMode: null, rate: null, option_count: options.length });
+    }
+    res.json({ assignments, unresolved });
+  } catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+});
+
+app.post('/admin/bulk-ship/create', adminAuth, async (req, res) => {
+  try {
+    const { assignments, weight = 0.5, length = 15, breadth = 12, height = 8, shipMode = 'Surface' } = req.body || {};
+    if (!Array.isArray(assignments) || !assignments.length) return res.status(400).json({ error: 'assignments required' });
+
+    const results = await runBatched(assignments, 3, async (a) => {
+      try {
+        const { order } = await shopifyREST(`/orders/${a.shopify_id}.json`);
+        const delivery = order.shipping_address || order.billing_address || {};
+        delivery.phone = delivery.phone || order.phone || '';
+        const result = await createShipment({
+          partner: a.partner, orderId: order.name, delivery, items: order.line_items || [],
+          weight: parseFloat(weight) || 0.5, length: parseFloat(length) || 15,
+          breadth: parseFloat(breadth) || 12, height: parseFloat(height) || 8,
+          cod: order.financial_status === 'pending',
+          codAmt: parseFloat(order.total_price) || 0,
+          shipMode: a.shipMode || shipMode,
+        });
+        await OS.upsert(a.shopify_id, { stage: 'pickup', awb: result.awb, courier: result.courier, updated_at: new Date().toISOString() });
+        auditLog('admin', 'bulk_create_shipment', a.shopify_id, result);
+        return { shopify_id: a.shopify_id, partner: a.partner, success: true, awb: result.awb, courier: result.courier, error: null };
+      } catch (e) {
+        return { shopify_id: a.shopify_id, partner: a.partner, success: false, awb: null, courier: a.courier_name || null, error: e.message || 'Failed' };
+      }
+    });
+    res.json({ results });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.get('/admin/box-presets', adminAuth, async (req, res) => {
+  const p = await mdb.collection('app_settings').findOne({ _id: 'box_presets' }, { projection: { presets: 1, _id: 0 } });
+  res.json({ presets: p?.presets || [] });
+});
+app.put('/admin/box-presets', adminAuth, async (req, res) => {
+  const { presets } = req.body || {};
+  if (!Array.isArray(presets)) return res.status(400).json({ error: 'presets array required' });
+  const clean = presets.filter(p => p.name && p.length > 0 && p.breadth > 0 && p.height > 0).map(p => ({
+    name: String(p.name).slice(0, 40), length: parseFloat(p.length) || 1, breadth: parseFloat(p.breadth) || 1, height: parseFloat(p.height) || 1,
+  }));
+  await mdb.collection('app_settings').updateOne({ _id: 'box_presets' }, { $set: { presets: clean } }, { upsert: true });
+  res.json({ success: true, presets: clean });
+});
+
+app.get('/admin/bulk-ship/preferences', adminAuth, async (req, res) => {
+  const p = await mdb.collection('app_settings').findOne({ _id: 'bulk_ship_prefs' }, { projection: { prefs: 1, _id: 0 } });
+  res.json({ preferences: p?.prefs || null });
+});
+app.put('/admin/bulk-ship/preferences', adminAuth, async (req, res) => {
+  const { courier_priority, allow_auto_assign, weight, length, breadth, height, enforce_air_for_express } = req.body || {};
+  const prefs = {
+    courier_priority: Array.isArray(courier_priority) ? courier_priority.slice(0, 10).map(String) : [],
+    allow_auto_assign: allow_auto_assign !== false,
+    weight: parseFloat(weight) || 0.5, length: parseFloat(length) || 15, breadth: parseFloat(breadth) || 12, height: parseFloat(height) || 8,
+    enforce_air_for_express: enforce_air_for_express !== false,
+  };
+  await mdb.collection('app_settings').updateOne({ _id: 'bulk_ship_prefs' }, { $set: { prefs } }, { upsert: true });
+  res.json({ success: true, preferences: prefs });
 });
 
 // ─── Return / Exchange ────────────────────────────────────────────────────────

@@ -420,7 +420,7 @@ const { useState, useEffect, useCallback, useRef, useMemo } = React;
 /* ─── Theme & Icon preset ────────────────────────────────────── */
 const SIDEBAR_ICONS_EMOJI = {
   dashboard:'📊', orders:'📦', returns:'↩', emails:'📧', finance:'💰', pnl:'📈',
-  shipping:'🚚', synclogs:'🔄', settings:'⚙',
+  shipping:'🚚', bulkship:'📦', synclogs:'🔄', settings:'⚙',
 };
 const SIDEBAR_ICONS_MINIMAL = {
   dashboard: <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/></svg>,
@@ -428,6 +428,7 @@ const SIDEBAR_ICONS_MINIMAL = {
   returns:   <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="9 14 4 9 9 4"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>,
   emails:    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/></svg>,
   shipping:  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>,
+  bulkship:  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/><polyline points="3.27 6.96 12 12.01 20.73 6.96"/><line x1="12" y1="22.08" x2="12" y2="12"/></svg>,
   synclogs:  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="1 4 1 10 7 10"/><polyline points="23 20 23 14 17 14"/><path d="M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4-4.64 4.36A9 9 0 0 1 3.51 15"/></svg>,
   settings:  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>,
   pnl:       <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><polyline points="3 17 9 11 13 15 21 7"/><polyline points="15 7 21 7 21 13"/></svg>,
@@ -641,9 +642,9 @@ function Login({ onLogin }) {
 const NAV_GROUPS = [
   ['Operations', [['dashboard','Dashboard'],['orders','Orders'],['returns','Returns']]],
   ['Growth',     [['pnl','P&L'],['finance','Finance Lab'],['emails','Emails']]],
-  ['System',     [['shipping','Shipping'],['synclogs','ShipSagar Sync'],['settings','Settings']]],
+  ['System',     [['shipping','Shipping'],['bulkship','Bulk Shipping'],['synclogs','ShipSagar Sync'],['settings','Settings']]],
 ];
-const PAGE_TITLES = {dashboard:'Command Center',orders:'Orders',returns:'Returns & Exchange',emails:'Email Studio',finance:'Finance Lab',pnl:'Profit & Loss',shipping:'Shipping',synclogs:'ShipSagar Sync',settings:'Settings'};
+const PAGE_TITLES = {dashboard:'Command Center',orders:'Orders',returns:'Returns & Exchange',emails:'Email Studio',finance:'Finance Lab',pnl:'Profit & Loss',shipping:'Shipping',bulkship:'Bulk Shipping',synclogs:'ShipSagar Sync',settings:'Settings'};
 
 function Sidebar({ tab, setTab, onLogout, iconPreset }) {
   const icons = iconPreset === 'emoji' ? SIDEBAR_ICONS_EMOJI : SIDEBAR_ICONS_MINIMAL;
@@ -2497,6 +2498,629 @@ function Shipping() {
   );
 }
 
+/* ─── Bulk Shipping ───────────────────────────────────────────── */
+const BS_COURIER_META = {
+  'Delhivery': { color:'#E31E24', initials:'DL' }, 'Delhivery Surface': { color:'#E31E24', initials:'DL' },
+  'Delhivery Express': { color:'#E31E24', initials:'DL' }, 'Bluedart': { color:'#00205B', initials:'BD' },
+  'Ekart': { color:'#F2C94C', initials:'EK', dark:true }, 'Xpressbees': { color:'#F7941E', initials:'XB' },
+  'Shadowfax': { color:'#111827', initials:'SF' }, 'DTDC': { color:'#CE1126', initials:'DT' },
+  'Ecom Express': { color:'#6D28D9', initials:'EE' }, 'India Post': { color:'#8B1E2B', initials:'IP' },
+  'Amazon Shipping': { color:'#FF9900', initials:'AM', dark:true },
+};
+function BSCourierBadge({ name, size=22 }) {
+  const m = BS_COURIER_META[name] || { color:'#64748b', initials:(name||'?').slice(0,2).toUpperCase() };
+  return <span style={{width:size,height:size,borderRadius:'50%',background:m.color,color:m.dark?'#111':'#fff',fontSize:size*0.4,fontWeight:800,display:'flex',alignItems:'center',justifyContent:'center',flex:'none',letterSpacing:-0.5}}>{m.initials}</span>;
+}
+const BS_PARTNER_LABEL = { shiprocket:'Shiprocket', delhivery:'Delhivery' };
+
+function BulkShipping() {
+  const [orders, setOrders] = useState(null);
+  const [selected, setSelected] = useState(new Set());
+  const [msg, setMsg] = useState(null);
+  const [tableTab, setTableTab] = useState('all');
+
+  const [connPartners, setConnPartners] = useState([]);
+  const [knownCouriers, setKnownCouriers] = useState([]);
+  const [courierPriority, setCourierPriority] = useState([]);
+  const [addCourierPick, setAddCourierPick] = useState('');
+  const [allowAutoAssign, setAllowAutoAssign] = useState(true);
+  const [bulkWeight, setBulkWeight] = useState('0.5');
+  const [bulkLength, setBulkLength] = useState('15');
+  const [bulkBreadth, setBulkBreadth] = useState('12');
+  const [bulkHeight, setBulkHeight] = useState('8');
+  const [boxPresets, setBoxPresets] = useState([]);
+  const [previewLoading, setPreviewLoading] = useState(false);
+  const [preview, setPreview] = useState(null);
+  const [creating, setCreating] = useState(false);
+  const [createResults, setCreateResults] = useState(null);
+  const [savingPrefs, setSavingPrefs] = useState(false);
+  const [prefsSavedAt, setPrefsSavedAt] = useState(null);
+
+  const [builderMode, setBuilderMode] = useState('coverage');
+  const [coverageLoading, setCoverageLoading] = useState(false);
+  const [orderOptions, setOrderOptions] = useState(null);
+  const [priorityChain, setPriorityChain] = useState([]);
+  const [remainingIds, setRemainingIds] = useState(new Set());
+  const [coverageAutoAssign, setCoverageAutoAssign] = useState(true);
+  const [enforceAirForExpress, setEnforceAirForExpress] = useState(true);
+  const airOnlyIds = React.useMemo(() => {
+    if (!enforceAirForExpress || !orders) return [];
+    const expressSet = new Set(orders.filter(o=>o.isExpress).map(o=>o.shopifyId));
+    return [...selected].filter(id => expressSet.has(id));
+  }, [enforceAirForExpress, orders, selected]);
+
+  const load = () => {
+    setOrders(null);
+    apiFetch('/admin/orders/pending-shipment').then(d => setOrders(d.orders || [])).catch(() => { setOrders([]); setMsg({type:'error', text:'Failed to load pending orders.'}); });
+    apiFetch('/admin/shipping-creds').then(d => setConnPartners((d||[]).map(p=>p.partner).filter(p=>p==='shiprocket'||p==='delhivery'))).catch(()=>{});
+    apiFetch('/admin/bulk-ship/known-couriers').then(d => setKnownCouriers(d.couriers || [])).catch(()=>{});
+    apiFetch('/admin/box-presets').then(d => setBoxPresets(d.presets || [])).catch(()=>{});
+    apiFetch('/admin/bulk-ship/preferences').then(d => {
+      const p = d.preferences; if (!p) return;
+      setCourierPriority(p.courier_priority || []);
+      setAllowAutoAssign(p.allow_auto_assign !== false);
+      setBulkWeight(String(p.weight ?? '0.5')); setBulkLength(String(p.length ?? '15'));
+      setBulkBreadth(String(p.breadth ?? '12')); setBulkHeight(String(p.height ?? '8'));
+      setEnforceAirForExpress(p.enforce_air_for_express !== false);
+    }).catch(()=>{});
+  };
+  useEffect(load, []);
+
+  const checkCoverage = async () => {
+    if (!selected.size) { setMsg({type:'error', text:'Select at least one order first.'}); return; }
+    setCoverageLoading(true); setMsg(null); setCreateResults(null); setPriorityChain([]); setOrderOptions(null);
+    try {
+      const d = await apiFetch('/admin/bulk-ship/coverage', { method:'POST', body: JSON.stringify({
+        shopify_ids:[...selected], air_only_ids: airOnlyIds,
+        weight: parseFloat(bulkWeight)||0.5, length: parseFloat(bulkLength)||15, breadth: parseFloat(bulkBreadth)||12, height: parseFloat(bulkHeight)||8,
+      })});
+      setOrderOptions(d.options); setRemainingIds(new Set(Object.keys(d.options)));
+    } catch(e) { setMsg({type:'error', text:e.message}); }
+    setCoverageLoading(false);
+  };
+
+  const coverageStats = React.useMemo(() => {
+    if (!orderOptions) return [];
+    const byName = new Map();
+    for (const sid of remainingIds) {
+      const opts = orderOptions[sid] || [];
+      const seen = new Set();
+      for (const o of opts) {
+        if (seen.has(o.courier_name)) continue;
+        seen.add(o.courier_name);
+        if (!byName.has(o.courier_name)) byName.set(o.courier_name, { courier_name:o.courier_name, count:0, orderIds:[], totalRate:0, partners:new Set() });
+        const g = byName.get(o.courier_name);
+        g.count++; g.orderIds.push(sid); g.totalRate += o.charge; g.partners.add(o.partner);
+      }
+    }
+    return [...byName.values()].sort((a,b)=> b.count - a.count || a.totalRate/a.count - b.totalRate/b.count);
+  }, [orderOptions, remainingIds]);
+
+  const assignCourierToChain = (courierName) => {
+    const stat = coverageStats.find(s => s.courier_name === courierName);
+    if (!stat) return;
+    const items = stat.orderIds.map(sid => {
+      const match = (orderOptions[sid]||[]).filter(o => o.courier_name === courierName).sort((a,b)=>a.charge-b.charge)[0];
+      return { shopify_id: sid, partner: match.partner, courier_id: match.courier_id, courier_name: match.courier_name, rate: match.charge };
+    });
+    setPriorityChain(c => [...c, { courier_name: courierName, orderIds: stat.orderIds, items }]);
+    setRemainingIds(prev => { const n = new Set(prev); stat.orderIds.forEach(id=>n.delete(id)); return n; });
+  };
+  const undoChainFrom = (index) => {
+    const kept = priorityChain.slice(0, index);
+    const reclaimed = priorityChain.slice(index).flatMap(c => c.orderIds);
+    setPriorityChain(kept);
+    setRemainingIds(prev => { const n = new Set(prev); reclaimed.forEach(id=>n.add(id)); return n; });
+  };
+
+  const createFromCoverage = async () => {
+    const assignments = priorityChain.flatMap((c,i) => c.items.map(it => ({ ...it, tier: i+1 })));
+    if (coverageAutoAssign && remainingIds.size) {
+      for (const sid of remainingIds) {
+        const opts = orderOptions[sid] || [];
+        const cheapest = opts.slice().sort((a,b)=>a.charge-b.charge)[0];
+        assignments.push({ shopify_id: sid, partner: cheapest ? cheapest.partner : connPartners[0], courier_id: null, courier_name: null, rate: null, tier: 'auto' });
+      }
+    }
+    if (!assignments.length) { setMsg({type:'error', text:'Assign at least one courier, or no orders are serviceable.'}); return; }
+    setCreating(true); setMsg(null);
+    try {
+      const d = await apiFetch('/admin/bulk-ship/create', { method:'POST', body: JSON.stringify({
+        assignments, weight: parseFloat(bulkWeight)||0.5, length: parseFloat(bulkLength)||15, breadth: parseFloat(bulkBreadth)||12, height: parseFloat(bulkHeight)||8,
+      })});
+      setCreateResults(d.results);
+      const okCount = d.results.filter(x=>x.success).length;
+      setMsg({ type: okCount===d.results.length?'success':'error', text:`${okCount}/${d.results.length} shipments created.` });
+      setSelected(new Set()); setPriorityChain([]); setOrderOptions(null); setRemainingIds(new Set());
+      load();
+    } catch(e) { setMsg({type:'error', text:e.message}); }
+    setCreating(false);
+  };
+
+  const addPriorityCourier = () => {
+    if (!addCourierPick || courierPriority.includes(addCourierPick)) return;
+    setCourierPriority(p => [...p, addCourierPick]); setAddCourierPick('');
+  };
+  const removePriorityCourier = (c) => setCourierPriority(p => p.filter(x => x !== c));
+  const movePriorityCourier = (i, dir) => setCourierPriority(p => {
+    const n = [...p]; const j = i + dir;
+    if (j < 0 || j >= n.length) return p;
+    [n[i], n[j]] = [n[j], n[i]];
+    return n;
+  });
+
+  const savePreferences = async () => {
+    setSavingPrefs(true);
+    try {
+      await apiFetch('/admin/bulk-ship/preferences', { method:'PUT', body: JSON.stringify({
+        courier_priority: courierPriority, allow_auto_assign: allowAutoAssign,
+        weight: parseFloat(bulkWeight)||0.5, length: parseFloat(bulkLength)||15, breadth: parseFloat(bulkBreadth)||12, height: parseFloat(bulkHeight)||8,
+        enforce_air_for_express: enforceAirForExpress,
+      })});
+      setPrefsSavedAt(Date.now());
+    } catch(e) {}
+    setSavingPrefs(false);
+  };
+
+  const checkAvailability = async () => {
+    if (!courierPriority.length && !allowAutoAssign) { setMsg({type:'error', text:'Add at least one priority courier, or turn on auto-assign.'}); return; }
+    if (!selected.size) { setMsg({type:'error', text:'Select at least one order first.'}); return; }
+    setPreviewLoading(true); setPreview(null); setCreateResults(null); setMsg(null);
+    try {
+      const d = await apiFetch('/admin/bulk-ship/preview', { method:'POST', body: JSON.stringify({
+        shopify_ids:[...selected], courier_priority: courierPriority, air_only_ids: airOnlyIds,
+        weight: parseFloat(bulkWeight)||0.5, length: parseFloat(bulkLength)||15, breadth: parseFloat(bulkBreadth)||12, height: parseFloat(bulkHeight)||8,
+        allow_auto_assign: allowAutoAssign,
+      })});
+      setPreview(d);
+    } catch(e) { setMsg({type:'error', text:e.message}); }
+    setPreviewLoading(false);
+  };
+
+  const createBulkShipments = async () => {
+    if (!preview?.assignments?.length) return;
+    setCreating(true); setMsg(null);
+    try {
+      const d = await apiFetch('/admin/bulk-ship/create', { method:'POST', body: JSON.stringify({
+        assignments: preview.assignments, weight: parseFloat(bulkWeight)||0.5, length: parseFloat(bulkLength)||15, breadth: parseFloat(bulkBreadth)||12, height: parseFloat(bulkHeight)||8,
+      })});
+      setCreateResults(d.results);
+      const okCount = d.results.filter(x=>x.success).length;
+      setMsg({ type: okCount===d.results.length?'success':'error', text:`${okCount}/${d.results.length} shipments created.` });
+      setSelected(new Set()); setPreview(null);
+      load();
+    } catch(e) { setMsg({type:'error', text:e.message}); }
+    setCreating(false);
+  };
+
+  const toggle = (shopifyId) => setSelected(prev => { const n = new Set(prev); n.has(shopifyId)?n.delete(shopifyId):n.add(shopifyId); return n; });
+
+  const orderPriority = (o) => [o.paymentType === 'prepaid' ? 0 : 1, o.date || ''];
+  const sortByPriority = (ids, orderMap) => [...ids].sort((a, b) => {
+    const [pa, da] = orderPriority(orderMap.get(a) || {});
+    const [pb, db] = orderPriority(orderMap.get(b) || {});
+    return pa !== pb ? pa - pb : (da < db ? -1 : da > db ? 1 : 0);
+  });
+
+  const productSummary = React.useMemo(() => {
+    if (!orders) return [];
+    const orderMap = new Map(orders.map(o => [o.shopifyId, o]));
+    const byProduct = new Map();
+    for (const o of orders) {
+      for (const it of o.items) {
+        const pKey = it.title;
+        if (!byProduct.has(pKey)) byProduct.set(pKey, { title: it.title, image: it.image || null, orderIds: new Set(), variants: new Map() });
+        const p = byProduct.get(pKey);
+        p.orderIds.add(o.shopifyId);
+        const vKey = it.variant || 'Default';
+        if (!p.variants.has(vKey)) p.variants.set(vKey, new Set());
+        p.variants.get(vKey).add(o.shopifyId);
+      }
+    }
+    return [...byProduct.values()].map(p => ({
+      title: p.title, image: p.image, orderIds: sortByPriority([...p.orderIds], orderMap),
+      variants: [...p.variants.entries()].map(([variant_title, ids]) => ({ variant_title, orderIds: sortByPriority([...ids], orderMap) })).sort((a,b)=>b.orderIds.length-a.orderIds.length),
+    })).sort((a,b)=>b.orderIds.length-a.orderIds.length);
+  }, [orders]);
+
+  const toggleOrderSet = (ids) => setSelected(prev => {
+    const allIn = ids.every(id => prev.has(id));
+    const next = new Set(prev);
+    if (allIn) ids.forEach(id => next.delete(id)); else ids.forEach(id => next.add(id));
+    return next;
+  });
+  const selectExact = (ids, n) => setSelected(prev => {
+    const next = new Set(prev);
+    ids.forEach(id => next.delete(id));
+    ids.slice(0, Math.max(0, n)).forEach(id => next.add(id));
+    return next;
+  });
+  const [qtyDraft, setQtyDraft] = useState({});
+
+  const pendingStats = React.useMemo(() => {
+    if (!orders) return null;
+    const s = { totalOrders: orders.length, prepaidOrders: 0, codOrders: 0, totalItems: 0, prepaidValue: 0, codValue: 0 };
+    for (const o of orders) {
+      const isPrepaid = o.paymentType === 'prepaid';
+      if (isPrepaid) s.prepaidOrders++; else s.codOrders++;
+      const itemQty = o.items.reduce((sum, it) => sum + (it.quantity || 0), 0);
+      s.totalItems += itemQty;
+      if (isPrepaid) s.prepaidValue += o.items.reduce((sum, it) => sum + (it.price || 0) * (it.quantity || 0), 0);
+      else s.codValue += (o.remainingCOD || 0);
+    }
+    return s;
+  }, [orders]);
+
+  if (orders === null) return <div className="card" style={{padding:20}}>Loading pending orders…</div>;
+
+  return (
+    <div>
+      <div className="card" style={{padding:'14px 18px',marginBottom:14,display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:10}}>
+        <div>
+          <div style={{fontWeight:700,fontSize:14}}>Bulk Shipping</div>
+          <div style={{fontSize:11,color:'var(--text-muted)',marginTop:2}}>Orders not yet dispatched — select the ones you're shipping now and create shipments across your connected couriers.</div>
+        </div>
+        <button className="btn-ghost btn-sm" onClick={load}>↻ Refresh</button>
+      </div>
+
+      {msg && <div className={`alert alert-${msg.type}`}>{msg.type==='success'?'✓':'⚠'} {msg.text}</div>}
+
+      <div className="card" style={{marginBottom:14}}>
+        <div style={{fontWeight:700,fontSize:14.5,marginBottom:2}}>Create bulk shipment via courier</div>
+        {connPartners.length === 0 ? (
+          <div style={{fontSize:12,color:'var(--text-muted)',marginTop:8}}>No shipping partner connected yet — go to <b>Shipping</b> and connect one (Shiprocket or Delhivery).</div>
+        ) : (
+        <>
+          <div style={{fontSize:12,color:'var(--text-muted)',marginBottom:4,lineHeight:1.6}}>Rank the carriers you prefer — every pick is checked across all your connected accounts at once.</div>
+          <div style={{display:'flex',alignItems:'center',gap:6,fontSize:11,color:'var(--text-muted)',marginBottom:14}}>
+            Checking across:
+            {connPartners.map(p => <span key={p} style={{fontWeight:700,color:'var(--text)',background:'var(--bg-card2)',border:'1px solid var(--border)',borderRadius:999,padding:'2px 9px'}}>{BS_PARTNER_LABEL[p]||p}</span>)}
+          </div>
+
+          <label style={{display:'flex',alignItems:'center',gap:8,fontSize:12,cursor:'pointer',marginBottom:16,padding:'10px 12px',borderRadius:8,background:enforceAirForExpress?'#f59e0b15':'var(--bg-card2)',border:`1px solid ${enforceAirForExpress?'#f59e0b50':'var(--border)'}`}}>
+            <input type="checkbox" checked={enforceAirForExpress} onChange={e=>setEnforceAirForExpress(e.target.checked)} style={{accentColor:'var(--yellow)',width:14,height:14,flexShrink:0}}/>
+            <span>
+              <b style={{color:enforceAirForExpress?'var(--yellow)':'var(--text)'}}>🛫 Air-only for Express orders</b>
+              <span style={{color:'var(--text-muted)'}}> — orders where the customer paid for Express/Super Express shipping only ever get matched to an air-capable courier (never surface). Uncheck to bypass for this run.</span>
+              {airOnlyIds.length>0 && <span style={{color:'var(--yellow)',fontWeight:700}}> · {airOnlyIds.length} of selected orders are Express</span>}
+            </span>
+          </label>
+
+          <div style={{display:'flex',gap:6,marginBottom:18,background:'var(--bg-card2)',border:'1px solid var(--border)',borderRadius:9,padding:4,width:'fit-content'}}>
+            {[{id:'coverage',label:'🔎 Availability-first (new)'},{id:'priority',label:'📋 Priority-first (classic)'}].map(m=>(
+              <button key={m.id} onClick={()=>setBuilderMode(m.id)} style={{padding:'7px 14px',borderRadius:6,border:'none',cursor:'pointer',fontSize:12,fontWeight:700,background:builderMode===m.id?'var(--cyan)':'transparent',color:builderMode===m.id?'#fff':'var(--text-muted)'}}>{m.label}</button>
+            ))}
+          </div>
+
+          {builderMode==='coverage' ? (
+            <div>
+              <div style={{fontSize:12,color:'var(--text-muted)',marginBottom:14,lineHeight:1.6}}>Check real availability first, then build your priority order from the actual numbers — assign a courier, see what's left, repeat.</div>
+              <button className="btn-primary btn-sm" disabled={!selected.size || coverageLoading} onClick={checkCoverage}>
+                {coverageLoading ? `Checking ${selected.size} orders…` : `Check Availability (${selected.size} selected)`}
+              </button>
+
+              {orderOptions && (
+                <div style={{marginTop:16}}>
+                  {priorityChain.length>0 && (
+                    <div style={{marginBottom:14}}>
+                      <div style={{fontSize:10.5,fontWeight:700,color:'var(--text-muted)',letterSpacing:0.4,textTransform:'uppercase',marginBottom:8}}>Priority chain</div>
+                      <div style={{display:'flex',flexDirection:'column',gap:6}}>
+                        {priorityChain.map((c,i)=>(
+                          <div key={i} style={{display:'flex',alignItems:'center',gap:10,padding:'8px 12px',borderRadius:9,background:'var(--cyan)15',border:'1px solid var(--cyan)'}}>
+                            <span style={{fontSize:11,fontWeight:800,color:'var(--cyan)',width:16,textAlign:'center',flex:'none'}}>{i+1}</span>
+                            <BSCourierBadge name={c.courier_name}/>
+                            <span style={{fontSize:13,fontWeight:600,flex:1}}>{c.courier_name}</span>
+                            <span style={{fontSize:12,fontWeight:600,color:'var(--text)'}}>{c.orderIds.length} order{c.orderIds.length!==1?'s':''} · <b style={{color:'var(--green)',fontWeight:800}}>₹{c.items.reduce((s,it)=>s+(it.rate||0),0).toFixed(0)}</b> total</span>
+                            <button onClick={()=>undoChainFrom(i)} title="Undo this and everything after it" style={{background:'none',border:'none',cursor:'pointer',color:'var(--red)',fontSize:13,padding:'3px 5px'}}>✕</button>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {remainingIds.size>0 ? (
+                    <div>
+                      <div style={{fontSize:10.5,fontWeight:700,color:'var(--text-muted)',letterSpacing:0.4,textTransform:'uppercase',marginBottom:8}}>
+                        {priorityChain.length>0 ? `Remaining ${remainingIds.size} order${remainingIds.size!==1?'s':''} — pick the next priority` : `Available couriers for all ${remainingIds.size} selected`}
+                      </div>
+                      <div style={{display:'flex',flexDirection:'column',gap:6}}>
+                        {coverageStats.map((s,i)=>(
+                          <div key={s.courier_name} style={{display:'flex',alignItems:'center',gap:12,padding:'10px 12px',borderRadius:9,background:'var(--bg-card2)',border:'1px solid var(--border)'}}>
+                            <BSCourierBadge name={s.courier_name}/>
+                            <div style={{flex:1,minWidth:0}}>
+                              <div style={{fontSize:13,fontWeight:700}}>{s.courier_name}</div>
+                              <div style={{fontSize:11,color:'var(--text-muted)'}}>via {[...s.partners].map(p=>BS_PARTNER_LABEL[p]||p).join(', ')}</div>
+                            </div>
+                            <div style={{fontSize:13.5,color:'#fff',fontWeight:800,whiteSpace:'nowrap',background:'var(--cyan)',padding:'3px 10px',borderRadius:999}}>{s.count}/{remainingIds.size} orders</div>
+                            <div style={{fontSize:13,fontWeight:700,color:'var(--text)',whiteSpace:'nowrap'}}><span style={{color:'var(--green)'}}>₹{(s.totalRate/s.count).toFixed(0)}</span> avg · <span style={{color:'var(--green)'}}>₹{s.totalRate.toFixed(0)}</span> total</div>
+                            <button className="btn-primary btn-sm" onClick={()=>assignCourierToChain(s.courier_name)}>Assign as #{priorityChain.length+1}</button>
+                          </div>
+                        ))}
+                        {coverageStats.length===0 && <div style={{fontSize:12,color:'var(--red)'}}>⚠ No connected courier can service the remaining {remainingIds.size} order{remainingIds.size!==1?'s':''}.</div>}
+                      </div>
+                    </div>
+                  ) : (
+                    <div style={{padding:'10px 12px',borderRadius:8,background:'var(--cyan)15',border:'1px solid var(--cyan)',fontSize:12,color:'var(--cyan)',fontWeight:600}}>
+                      ✓ All {[...selected].length} orders assigned across {priorityChain.length} courier{priorityChain.length!==1?'s':''}.
+                    </div>
+                  )}
+
+                  {remainingIds.size>0 && (
+                    <label style={{display:'flex',alignItems:'center',gap:7,fontSize:12,color:'var(--text-muted)',cursor:'pointer',marginTop:12}}>
+                      <input type="checkbox" checked={coverageAutoAssign} onChange={e=>setCoverageAutoAssign(e.target.checked)} style={{accentColor:'var(--cyan)',width:14,height:14}}/>
+                      Auto-assign cheapest connected platform for whatever's left unassigned when I create shipments
+                    </label>
+                  )}
+
+                  <button className="btn-primary btn-sm" style={{marginTop:14}} disabled={creating || (!priorityChain.length && !(coverageAutoAssign && remainingIds.size))} onClick={createFromCoverage}>
+                    {creating ? 'Creating shipments…' : 'Create Shipments'}
+                  </button>
+                </div>
+              )}
+            </div>
+          ) : (
+          <>
+            <div style={{marginBottom:20}}>
+              <div style={{fontSize:10.5,fontWeight:700,color:'var(--text-muted)',letterSpacing:0.4,textTransform:'uppercase',marginBottom:8}}>Courier priority</div>
+              {courierPriority.length > 0 && (
+                <div style={{display:'flex',flexDirection:'column',gap:6,marginBottom:10}}>
+                  {courierPriority.map((c,i) => (
+                    <div key={c} style={{display:'flex',alignItems:'center',gap:10,padding:'8px 12px',borderRadius:9,background:'var(--cyan)15',border:'1px solid var(--cyan)'}}>
+                      <span style={{fontSize:11,fontWeight:800,color:'var(--cyan)',width:16,textAlign:'center',flex:'none'}}>{i+1}</span>
+                      <BSCourierBadge name={c}/>
+                      <span style={{fontSize:13,fontWeight:600,flex:1}}>{c}</span>
+                      <button onClick={()=>movePriorityCourier(i,-1)} disabled={i===0} style={{background:'none',border:'none',cursor:i===0?'default':'pointer',opacity:i===0?0.3:1,color:'var(--text-muted)',fontSize:13,padding:'3px 5px'}}>↑</button>
+                      <button onClick={()=>movePriorityCourier(i,1)} disabled={i===courierPriority.length-1} style={{background:'none',border:'none',cursor:i===courierPriority.length-1?'default':'pointer',opacity:i===courierPriority.length-1?0.3:1,color:'var(--text-muted)',fontSize:13,padding:'3px 5px'}}>↓</button>
+                      <button onClick={()=>removePriorityCourier(c)} style={{background:'none',border:'none',cursor:'pointer',color:'var(--red)',fontSize:14,padding:'3px 5px'}}>✕</button>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>
+                <select value={addCourierPick} onChange={e=>setAddCourierPick(e.target.value)} style={{fontSize:12.5,padding:'8px 10px',width:200}}>
+                  <option value="">+ Add a priority courier…</option>
+                  {knownCouriers.filter(c=>!courierPriority.includes(c)).map(c => <option key={c} value={c}>{c}</option>)}
+                </select>
+                <button className="btn-ghost btn-sm" disabled={!addCourierPick} onClick={addPriorityCourier}>Add</button>
+                <button className="btn-ghost btn-sm" disabled={savingPrefs || (!courierPriority.length && allowAutoAssign)} onClick={savePreferences} style={{marginLeft:'auto'}}>
+                  {savingPrefs ? 'Saving…' : prefsSavedAt ? '✓ Saved' : '💾 Save as default'}
+                </button>
+              </div>
+              <label style={{display:'flex',alignItems:'center',gap:7,fontSize:12,color:'var(--text-muted)',cursor:'pointer',marginTop:10}}>
+                <input type="checkbox" checked={allowAutoAssign} onChange={e=>setAllowAutoAssign(e.target.checked)} style={{accentColor:'var(--cyan)',width:14,height:14}}/>
+                If an order doesn't match any priority courier, let the cheapest connected platform auto-assign one
+              </label>
+            </div>
+
+            <div style={{marginBottom:18}}>
+              <div style={{fontSize:10.5,fontWeight:700,color:'var(--text-muted)',letterSpacing:0.4,textTransform:'uppercase',marginBottom:8}}>Package dimensions</div>
+              <div style={{display:'flex',gap:10,alignItems:'flex-end',flexWrap:'wrap'}}>
+                {boxPresets.length>0 && (
+                  <div>
+                    <div style={{fontSize:10.5,color:'var(--text-muted)',marginBottom:4}}>Preset</div>
+                    <select style={{fontSize:12,padding:'7px 9px',width:140}} onChange={e=>{
+                      const p = boxPresets.find(x=>x.name===e.target.value); if(!p) return;
+                      setBulkLength(String(p.length)); setBulkBreadth(String(p.breadth)); setBulkHeight(String(p.height));
+                    }}>
+                      <option value="">— choose —</option>
+                      {boxPresets.map(p=><option key={p.name} value={p.name}>{p.name}</option>)}
+                    </select>
+                  </div>
+                )}
+                {[
+                  { label:'Weight (kg)', val:bulkWeight, set:setBulkWeight, step:'0.1' },
+                  { label:'Length (cm)', val:bulkLength, set:setBulkLength, step:'1' },
+                  { label:'Width (cm)',  val:bulkBreadth,set:setBulkBreadth,step:'1' },
+                  { label:'Height (cm)', val:bulkHeight, set:setBulkHeight, step:'1' },
+                ].map(f => (
+                  <div key={f.label}>
+                    <div style={{fontSize:10.5,color:'var(--text-muted)',marginBottom:4}}>{f.label}</div>
+                    <input type="number" step={f.step} min="0" value={f.val} onChange={e=>f.set(e.target.value)} style={{width:72,fontSize:13,padding:'7px 10px'}}/>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <button className="btn-primary btn-sm" disabled={!selected.size || previewLoading} onClick={checkAvailability}>
+              {previewLoading ? `Checking ${selected.size} orders…` : `Check Availability (${selected.size} selected)`}
+            </button>
+
+            {preview && (() => {
+              const tierLabel = t => t==='auto' ? 'auto-assign' : `priority #${t}`;
+              const groups = {};
+              preview.assignments.forEach(a => {
+                const key = (a.courier_name || 'Auto-assigned') + '|' + a.tier;
+                if (!groups[key]) groups[key] = { courier_name: a.courier_name, tier: a.tier, partners: new Set(), items: [] };
+                groups[key].partners.add(a.partner); groups[key].items.push(a);
+              });
+              const sorted = Object.values(groups).sort((a,b)=>(a.tier==='auto'?99:a.tier)-(b.tier==='auto'?99:b.tier));
+              return (
+              <div style={{marginTop:14}}>
+                {sorted.map((g,i) => {
+                  const total = g.items.reduce((s,x)=>s+(x.rate||0),0);
+                  const avg = g.items.length ? total/g.items.length : 0;
+                  const viaLabel = [...g.partners].map(p=>BS_PARTNER_LABEL[p]||p).join(', ');
+                  return (
+                    <div key={i} style={{display:'flex',justifyContent:'space-between',alignItems:'center',gap:10,padding:'10px 12px',borderRadius:9,background:'var(--bg-card2)',border:'1px solid var(--border)',marginBottom:6}}>
+                      <div style={{display:'flex',alignItems:'center',gap:9,fontSize:12.5,minWidth:0}}>
+                        <BSCourierBadge name={g.courier_name}/>
+                        <span style={{minWidth:0}}>
+                          <b>{g.courier_name || 'Auto-assigned'}</b>
+                          <span style={{color:'var(--text-muted)'}}> via {viaLabel} · {tierLabel(g.tier)}</span>
+                          <span style={{color:'var(--text)',fontWeight:600}}> · {g.items.length} order{g.items.length!==1?'s':''}</span>
+                        </span>
+                      </div>
+                      {total>0 ? <div style={{fontSize:13.5,fontWeight:800,whiteSpace:'nowrap'}}><span style={{color:'var(--green)'}}>₹{avg.toFixed(0)}</span> <span style={{color:'var(--text-muted)',fontWeight:600,fontSize:11}}>avg</span> · <span style={{color:'var(--green)'}}>₹{total.toFixed(0)}</span> <span style={{color:'var(--text-muted)',fontWeight:600,fontSize:11}}>total</span></div> : <div style={{fontSize:11,color:'var(--text-muted)',whiteSpace:'nowrap'}}>rate set at booking</div>}
+                    </div>
+                  );
+                })}
+                {preview.unresolved.length > 0 && (
+                  <div style={{padding:'10px 12px',borderRadius:8,background:'#ef444415',border:'1px solid #ef444450',fontSize:12,color:'var(--red)',marginBottom:6}}>
+                    ⚠ {preview.unresolved.length} order{preview.unresolved.length!==1?'s':''} unserviceable by any connected courier — order{preview.unresolved.length!==1?'s':''}: {preview.unresolved.map(sid=>orders.find(o=>o.shopifyId===sid)?.id||sid).join(', ')}.
+                  </div>
+                )}
+                <button className="btn-primary btn-sm" disabled={creating || !preview.assignments.length} onClick={createBulkShipments} style={{marginTop:6}}>
+                  {creating ? 'Creating shipments…' : `Create ${preview.assignments.length} Shipment${preview.assignments.length!==1?'s':''}`}
+                </button>
+              </div>
+              );
+            })()}
+          </>
+          )}
+
+          {createResults && (
+            <div style={{marginTop:14,maxHeight:260,overflowY:'auto',border:'1px solid var(--border)',borderRadius:8}}>
+              {createResults.map((r,i) => (
+                <div key={i} style={{display:'flex',justifyContent:'space-between',padding:'7px 12px',fontSize:11.5,borderTop:i?'1px solid var(--border)':'none',background: r.success ? 'transparent' : '#ef444415'}}>
+                  <span>{orders.find(o=>o.shopifyId===r.shopify_id)?.id || r.shopify_id}</span>
+                  {r.success ? <span style={{color:'var(--green)'}}>✓ {r.courier} — {r.awb}</span> : <span style={{color:'var(--red)'}}>✕ {r.error}</span>}
+                </div>
+              ))}
+            </div>
+          )}
+        </>
+        )}
+      </div>
+
+      {pendingStats && pendingStats.totalOrders > 0 && (
+        <div style={{display:'grid',gridTemplateColumns:'repeat(auto-fit, minmax(140px, 1fr))',gap:10,marginBottom:16}}>
+          {[
+            { label:'Orders pending', value: pendingStats.totalOrders, sub: `${pendingStats.prepaidOrders} prepaid · ${pendingStats.codOrders} COD` },
+            { label:'Items pending', value: pendingStats.totalItems },
+            { label:'Prepaid value', value: fmtMoney(pendingStats.prepaidValue), sub:`${pendingStats.prepaidOrders} orders` },
+            { label:'COD to collect', value: fmtMoney(pendingStats.codValue), sub:`${pendingStats.codOrders} orders` },
+          ].map((s,i) => (
+            <div key={i} className="card" style={{padding:'12px 14px'}}>
+              <div style={{fontSize:10.5,color:'var(--text-muted)',fontWeight:600,textTransform:'uppercase',letterSpacing:0.3,marginBottom:4}}>{s.label}</div>
+              <div style={{fontSize:19,fontWeight:700,color:'var(--text)'}}>{s.value}</div>
+              {s.sub && <div style={{fontSize:10.5,color:'var(--text-muted)',marginTop:2}}>{s.sub}</div>}
+            </div>
+          ))}
+        </div>
+      )}
+
+      {productSummary.length > 0 && (
+        <div style={{marginBottom:16}}>
+          <div style={{fontSize:12,fontWeight:600,marginBottom:10,color:'var(--text-muted)'}}>Create a bulk shipment — tick a product or size below</div>
+          <div style={{display:'flex',gap:12,overflowX:'auto',WebkitOverflowScrolling:'touch',paddingBottom:6}}>
+            {productSummary.map(p => {
+              const selCount = p.orderIds.filter(id => selected.has(id)).length;
+              const allSelected = p.orderIds.length > 0 && selCount === p.orderIds.length;
+              const partialSelected = selCount > 0 && !allSelected;
+              return (
+                <div key={p.title} style={{flex:'0 0 auto',width:200,borderRadius:10,overflow:'hidden',border:`1px solid ${allSelected?'var(--cyan)':'var(--border)'}`,background:'var(--bg-card)'}}>
+                  <div style={{position:'relative'}}>
+                    {p.image ? <img src={p.image} style={{width:'100%',aspectRatio:'1/1',objectFit:'cover',display:'block',background:'var(--bg-card2)'}}/> : <div style={{width:'100%',aspectRatio:'1/1',background:'var(--bg-card2)'}}/>}
+                    <label style={{position:'absolute',top:8,left:8,width:22,height:22,borderRadius:6,cursor:'pointer',display:'flex',alignItems:'center',justifyContent:'center',background: allSelected ? 'var(--cyan)' : 'rgba(255,255,255,0.92)',border: `1.5px solid ${allSelected?'var(--cyan)':'#fff'}`}}>
+                      <input type="checkbox" checked={allSelected} ref={el=>{ if(el) el.indeterminate = partialSelected; }} onChange={()=>toggleOrderSet(p.orderIds)} style={{position:'absolute',opacity:0,width:22,height:22,margin:0,cursor:'pointer'}}/>
+                      {allSelected && <span style={{color:'#fff',fontSize:13,fontWeight:900,lineHeight:1}}>✓</span>}
+                      {partialSelected && <span style={{width:10,height:2,background:'var(--cyan)',borderRadius:1}}/>}
+                    </label>
+                    <div style={{position:'absolute',top:8,right:8,fontSize:10.5,fontWeight:700,padding:'2px 8px',borderRadius:999,background: selCount>0 ? 'var(--cyan)' : 'rgba(0,0,0,0.55)', color:'#fff'}}>
+                      {selCount>0 ? `${selCount}/${p.orderIds.length} selected` : `${p.orderIds.length} pending`}
+                    </div>
+                  </div>
+                  <div style={{padding:'10px 12px 12px'}}>
+                    <div style={{fontSize:12.5,fontWeight:600,lineHeight:1.3,marginBottom:9,color:'var(--text)',display:'-webkit-box',WebkitLineClamp:2,WebkitBoxOrient:'vertical',overflow:'hidden'}}>{p.title}</div>
+                    <div style={{display:'flex',flexDirection:'column',gap:4}}>
+                      {p.variants.map(v => {
+                        const vSelCount = v.orderIds.filter(id => selected.has(id)).length;
+                        const vAllSelected = v.orderIds.length > 0 && vSelCount === v.orderIds.length;
+                        const vPartial = vSelCount > 0 && !vAllSelected;
+                        const draftKey = p.title + '|' + v.variant_title;
+                        const draftVal = qtyDraft[draftKey] ?? String(vSelCount || v.orderIds.length);
+                        const applyQty = () => {
+                          const n = Math.max(0, Math.min(v.orderIds.length, parseInt(draftVal, 10) || 0));
+                          selectExact(v.orderIds, n);
+                          setQtyDraft(q => ({ ...q, [draftKey]: String(n) }));
+                        };
+                        return (
+                          <div key={v.variant_title} style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:6,padding:'3px 6px',borderRadius:6,background: vSelCount>0 ? 'var(--cyan)15' : 'transparent'}}>
+                            <label style={{display:'flex',alignItems:'center',gap:6,cursor:'pointer',minWidth:0}}>
+                              <input type="checkbox" checked={vAllSelected} ref={el=>{ if(el) el.indeterminate = vPartial; }} onChange={()=>toggleOrderSet(v.orderIds)} style={{width:13,height:13,margin:0,cursor:'pointer',accentColor:'var(--cyan)',flex:'none'}}/>
+                              <span style={{fontSize:11.5,fontWeight:600,color:vSelCount>0?'var(--cyan)':'var(--text-muted)',overflow:'hidden',textOverflow:'ellipsis',whiteSpace:'nowrap'}}>{v.variant_title}</span>
+                            </label>
+                            <span style={{display:'flex',alignItems:'center',gap:4,flex:'none'}}>
+                              <input type="number" min="0" max={v.orderIds.length} value={draftVal} onChange={e=>setQtyDraft(q=>({...q,[draftKey]:e.target.value}))} onBlur={applyQty} onKeyDown={e=>{ if(e.key==='Enter'){ e.currentTarget.blur(); } }} style={{width:34,fontSize:11,textAlign:'center',padding:'2px 2px'}}/>
+                              <span style={{fontSize:10.5,color:'var(--text-muted)'}}>/{v.orderIds.length}</span>
+                            </span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {!orders.length ? (
+        <div className="card" style={{padding:30,textAlign:'center',color:'var(--text-muted)'}}>No pending orders to ship 🎉</div>
+      ) : (() => {
+        const expressCount = orders.filter(o=>o.isExpress).length;
+        const tableOrders = tableTab==='express' ? orders.filter(o=>o.isExpress) : orders;
+        return (
+        <div>
+          {expressCount>0 && (
+            <div style={{display:'flex',gap:6,marginBottom:10,background:'var(--bg-card2)',border:'1px solid var(--border)',borderRadius:9,padding:4,width:'fit-content'}}>
+              {[{id:'all',label:`All Orders (${orders.length})`},{id:'express',label:`🛫 Express Only (${expressCount})`}].map(t=>(
+                <button key={t.id} onClick={()=>setTableTab(t.id)} style={{padding:'7px 14px',borderRadius:6,border:'none',cursor:'pointer',fontSize:12,fontWeight:700,background:tableTab===t.id?'var(--cyan)':'transparent',color:tableTab===t.id?'#fff':'var(--text-muted)'}}>{t.label}</button>
+              ))}
+            </div>
+          )}
+          <div className="card" style={{overflowX:'auto',padding:0}}>
+            <table style={{width:'100%',borderCollapse:'collapse',fontSize:12}}>
+              <thead>
+                <tr style={{borderBottom:'1px solid var(--border)'}}>
+                  <th style={{padding:'10px 12px',textAlign:'left'}}><input type="checkbox" checked={tableOrders.length>0 && tableOrders.every(o=>selected.has(o.shopifyId))} onChange={()=>{
+                    const ids = tableOrders.map(o=>o.shopifyId);
+                    setSelected(prev => ids.every(id=>prev.has(id)) ? new Set([...prev].filter(id=>!ids.includes(id))) : new Set([...prev, ...ids]));
+                  }}/></th>
+                  <th style={{padding:'10px 12px',textAlign:'left'}}>Order</th>
+                  <th style={{padding:'10px 12px',textAlign:'left'}}>Item</th>
+                  <th style={{padding:'10px 12px',textAlign:'left'}}>Size</th>
+                  <th style={{padding:'10px 12px',textAlign:'left'}}>Customer</th>
+                  <th style={{padding:'10px 12px',textAlign:'left'}}>City</th>
+                  <th style={{padding:'10px 12px',textAlign:'left'}}>Shipping Mode</th>
+                  <th style={{padding:'10px 12px',textAlign:'left'}}>Payment</th>
+                  <th style={{padding:'10px 12px',textAlign:'right'}}>Remaining COD</th>
+                </tr>
+              </thead>
+              <tbody>
+                {tableOrders.map(o => (
+                  <tr key={o.shopifyId} style={{borderBottom:'1px solid var(--border)',cursor:'pointer'}} onClick={()=>toggle(o.shopifyId)}>
+                    <td style={{padding:'10px 12px'}} onClick={e=>e.stopPropagation()}><input type="checkbox" checked={selected.has(o.shopifyId)} onChange={()=>toggle(o.shopifyId)}/></td>
+                    <td style={{padding:'10px 12px',fontWeight:600}}>{o.id}</td>
+                    <td style={{padding:'10px 12px'}}>
+                      {o.items.map((it,i)=>(
+                        <div key={i} style={{display:'flex',alignItems:'center',gap:8,marginBottom:i<o.items.length-1?6:0}}>
+                          {it.image ? <img src={it.image} style={{width:32,height:32,objectFit:'cover',borderRadius:4,border:'1px solid var(--border)'}}/> : <div style={{width:32,height:32,borderRadius:4,background:'var(--bg-card2)',border:'1px solid var(--border)'}}/>}
+                          <span>{it.title}{it.quantity>1?` ×${it.quantity}`:''}</span>
+                        </div>
+                      ))}
+                    </td>
+                    <td style={{padding:'10px 12px'}}>{o.items.map((it,i)=>(<div key={i} style={{marginBottom:i<o.items.length-1?6:0}}>{it.variant || '—'}</div>))}</td>
+                    <td style={{padding:'10px 12px'}}>{o.customer}</td>
+                    <td style={{padding:'10px 12px'}}>{o.shippingAddress?.city || '—'}</td>
+                    <td style={{padding:'10px 12px'}}>
+                      <span style={{fontSize:10.5,fontWeight:700,padding:'2px 8px',borderRadius:999,background:o.isExpress?'#f59e0b20':'var(--bg-card2)',color:o.isExpress?'var(--yellow)':'var(--text-muted)',border:`1px solid ${o.isExpress?'#f59e0b50':'var(--border)'}`}}>{o.isExpress?'🛫 ':''}{o.shippingMode}</span>
+                    </td>
+                    <td style={{padding:'10px 12px',textTransform:'capitalize'}}>{o.paymentType}</td>
+                    <td style={{padding:'10px 12px',textAlign:'right',fontWeight:600,color:o.paymentType==='prepaid'?'var(--text-muted)':'var(--cyan)'}}>{o.paymentType==='prepaid' ? '—' : fmtMoney(o.remainingCOD)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+        );
+      })()}
+    </div>
+  );
+}
+
 /* ─── AudienceSettings ────────────────────────────────────────── */
 const AUDIENCE_COLORS = ['#ef4444','#f59e0b','#22c55e','#06b6d4','#a78bfa','#f97316','#ec4899','#64748b'];
 
@@ -4277,7 +4901,7 @@ function App() {
 
   const views = {
     dashboard: <Dashboard active={tab==='dashboard'}/>, orders: <Orders active={tab==='orders'}/>, returns: <Returns/>,
-    emails: <Emails/>, finance: <Finance/>, pnl: <PnL active={tab==='pnl'}/>, shipping: <Shipping/>, synclogs: <SyncLogs/>,
+    emails: <Emails/>, finance: <Finance/>, pnl: <PnL active={tab==='pnl'}/>, shipping: <Shipping/>, bulkship: <BulkShipping/>, synclogs: <SyncLogs/>,
     settings: <Settings theme={theme} setTheme={setTheme} iconPreset={iconPreset} setIconPreset={setIconPreset}/>,
   };
 
