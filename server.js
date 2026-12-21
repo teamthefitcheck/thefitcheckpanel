@@ -414,6 +414,82 @@ async function enrichOrderImages(order) {
   };
 }
 
+// Builds a single header image for a WhatsApp order-confirmation template: a
+// collage of up to 4 distinct product photos when the order has 2+, else that
+// one product's photo, else the given fallback. Ported from croscrow's
+// equivalent — same tile/grid layout and "+N" badge for orders with more than
+// 4 distinct items. Never throws; any failure just falls back silently.
+async function buildProductCollageUrl(imageUrls) {
+  const allUrls = (imageUrls || []).filter(Boolean);
+  if (allUrls.length < 2) return null;
+  const urls = allUrls.slice(0, 4);
+  const extra = allUrls.length - urls.length;
+  try {
+    const sharp = require('sharp');
+    const tile = 450, gap = 8;
+    const tiles = await Promise.all(urls.map(async url => {
+      const r = await fetch(url);
+      if (!r.ok) return null;
+      const buf = Buffer.from(await r.arrayBuffer());
+      return sharp(buf).resize(tile, tile, { fit: 'cover' }).toBuffer();
+    }));
+    const valid = tiles.filter(Boolean);
+    if (valid.length < 2) return null;
+
+    let width, height, composite;
+    if (valid.length <= 3) {
+      width = valid.length * tile + (valid.length - 1) * gap;
+      height = tile;
+      composite = valid.map((buf, i) => ({ input: buf, left: i * (tile + gap), top: 0 }));
+    } else {
+      width = 2 * tile + gap;
+      height = 2 * tile + gap;
+      composite = valid.map((buf, i) => ({ input: buf, left: (i % 2) * (tile + gap), top: Math.floor(i / 2) * (tile + gap) }));
+    }
+
+    if (extra > 0) {
+      const last = composite[composite.length - 1];
+      const badgeSvg = `<svg width="${tile}" height="${tile}" xmlns="http://www.w3.org/2000/svg">
+        <rect width="${tile}" height="${tile}" fill="black" fill-opacity="0.55"/>
+        <text x="50%" y="50%" font-size="${Math.round(tile * 0.3)}" fill="white" font-family="Arial, sans-serif" font-weight="bold" text-anchor="middle" dominant-baseline="central">+${extra}</text>
+      </svg>`;
+      composite.push({ input: Buffer.from(badgeSvg), left: last.left, top: last.top });
+    }
+
+    const jpeg = await sharp({ create: { width, height, channels: 3, background: '#ffffff' } })
+      .composite(composite)
+      .jpeg({ quality: 88 })
+      .toBuffer();
+
+    const dir = path.join(__dirname, 'collages');
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    const fname = `${crypto.randomBytes(8).toString('hex')}.jpg`;
+    fs.writeFileSync(path.join(dir, fname), jpeg);
+
+    try {
+      const cutoff = Date.now() - 24 * 60 * 60 * 1000;
+      for (const f of fs.readdirSync(dir)) {
+        const fp = path.join(dir, f);
+        if (fs.statSync(fp).mtimeMs < cutoff) fs.unlinkSync(fp);
+      }
+    } catch {}
+
+    return `${SERVER_URL}/collages/${fname}`;
+  } catch (e) {
+    console.error('❌ buildProductCollageUrl:', e.message);
+    return null;
+  }
+}
+
+async function confirmationHeaderImage(enrichedOrder, fallback) {
+  const urls = [...new Set((enrichedOrder?.line_items || []).map(li => li.image_url).filter(Boolean))];
+  if (urls.length >= 2) {
+    const collageUrl = await buildProductCollageUrl(urls);
+    if (collageUrl) return collageUrl;
+  }
+  return urls[0] || fallback;
+}
+
 // ─── Orders ──────────────────────────────────────────────────────────────────
 // ── helpers to read orders from MongoDB ──────────────────────────────────────
 function buildMongoDateFilter(from, to) {
@@ -1020,6 +1096,9 @@ async function sendOrderConfirmationWA(order) {
     const total = Number(order.total_price || 0);
     const orderSlug = `${order.name}`.replace('#', '');
 
+    const enriched = await enrichOrderImages(order).catch(() => null);
+    const headerImageUrl = await confirmationHeaderImage(enriched, WA_CLOUD_FALLBACK_IMAGE);
+
     const markSent = (key) => mdb.collection('order_stage').updateOne({ shopify_id: sid }, { $addToSet: { wa_sent: key } });
 
     if (order.financial_status === 'paid') {
@@ -1027,7 +1106,7 @@ async function sendOrderConfirmationWA(order) {
       const result = await sendWACloudTemplate({
         phone10,
         templateName: WA_TPL.ORDER_CONFIRMED_PREPAID,
-        headerImageUrl: WA_CLOUD_FALLBACK_IMAGE,
+        headerImageUrl,
         bodyParams: [order.name, itemsList, addressLine, total.toFixed(0)],
         urlButtonParam: `${orderSlug}`,
       });
@@ -1038,7 +1117,7 @@ async function sendOrderConfirmationWA(order) {
       const result = await sendWACloudTemplate({
         phone10,
         templateName: WA_TPL.ORDER_CONFIRMED_COD_ADVANCE,
-        headerImageUrl: WA_CLOUD_FALLBACK_IMAGE,
+        headerImageUrl,
         bodyParams: [order.name, itemsList, addressLine, String(COD_ADVANCE_AMOUNT), remaining.toFixed(0)],
         urlButtonParam: `${orderSlug}`,
       });
@@ -1049,7 +1128,7 @@ async function sendOrderConfirmationWA(order) {
       const result = await sendWACloudTemplate({
         phone10,
         templateName: WA_TPL.ORDER_CONFIRM_CANCEL,
-        headerImageUrl: WA_CLOUD_FALLBACK_IMAGE,
+        headerImageUrl,
         bodyParams: [order.name, itemsList, addressLine, total.toFixed(0)],
       });
       if (result.sent) {
