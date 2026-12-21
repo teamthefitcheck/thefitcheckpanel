@@ -899,8 +899,8 @@ async function sendEmail({ to, subject, html, replyTo }) {
 // Template names must exactly match what's approved in Meta Business Manager
 // for this WABA — replace these once templates are submitted & approved.
 const WA_TPL = {
-  ORDER_CONFIRMED_PREPAID:     'order_confirmed_prepaid',
-  ORDER_CONFIRMED_COD_ADVANCE: 'order_confirmed_cod_advance',
+  ORDER_CONFIRMED_PREPAID:     'order_confirmed_prepaid_v2',
+  ORDER_CONFIRMED_COD_ADVANCE: 'order_confirmed_cod_advance_v2',
   ORDER_CONFIRM_CANCEL:        'order_confirm_cancel',
 };
 const WA_TPL_LANG = 'en';
