@@ -945,6 +945,22 @@ function waConfigured() {
   return !!(WA_CLOUD_TOKEN && WA_CLOUD_PHONE_ID);
 }
 
+// Free-form text reply — only deliverable within an open 24h customer-service
+// session (e.g. right after the customer just messaged/tapped a button), so
+// this is for replying to an inbound message, never for a cold first contact.
+async function sendWAPlainText(phone10, text) {
+  if (!waConfigured() || !phone10 || phone10.length !== 10) return { sent: false };
+  try {
+    const res = await fetch(`${WA_CLOUD_API}/${WA_CLOUD_PHONE_ID}/messages`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${WA_CLOUD_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messaging_product: 'whatsapp', to: `91${phone10}`, type: 'text', text: { body: text } }),
+    });
+    const data = await res.json();
+    return { sent: !!data?.messages?.[0]?.id, data };
+  } catch (e) { console.error('[sendWAPlainText] error:', e.message); return { sent: false }; }
+}
+
 // Sends an approved WhatsApp template message via the Cloud API.
 // components: header image (optional), body text params, url button suffix (optional).
 async function sendWACloudTemplate({ phone10, templateName, lang, headerImageUrl, bodyParams = [], urlButtonParam, buttonsPayload }) {
@@ -2195,6 +2211,7 @@ app.post('/webhooks/whatsapp-cloud', async (req, res) => {
     const body = JSON.parse(req.body);
     const value = body?.entry?.[0]?.changes?.[0]?.value;
     const msg = value?.messages?.[0];
+    if (msg) console.log(`[wa-inbound] received type=${msg.type} from=${msg.from}`);
     if (!msg || msg.type !== 'button') return;
 
     const buttonText = (msg.button?.text || '').trim().toLowerCase();
@@ -2206,11 +2223,13 @@ app.post('/webhooks/whatsapp-cloud', async (req, res) => {
 
     if (buttonText.includes('confirm')) {
       await shopifyRESTAddOrderTag(pending.shopify_id, '✅ Order Confirmed');
+      await sendWAPlainText(pending.phone, `Thanks! Your order *${pending.order_name}* is confirmed ✅`);
       console.log(`[wa-inbound] ${pending.order_name} confirmed via WA button`);
     } else if (buttonText.includes('cancel')) {
       await shopifyRESTAddOrderTag(pending.shopify_id, '❌ Order Cancelled');
       await shopifyREST(`/orders/${pending.shopify_id}/cancel.json`, { method: 'POST', body: JSON.stringify({ reason: 'customer', email: false }) });
       await OS.upsert(pending.shopify_id, { stage: 'cancelled', updated_at: new Date().toISOString() });
+      await sendWAPlainText(pending.phone, `Your order *${pending.order_name}* has been cancelled ❌`);
       console.log(`[wa-inbound] ${pending.order_name} cancelled via WA button`);
     }
     await mdb.collection('wa_pending_confirm').deleteOne({ message_id: contextId });
