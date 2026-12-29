@@ -2030,6 +2030,43 @@ async function gatherOrderOptions(shopifyIds, { weight, length, breadth, height 
   });
 }
 
+// ─── Bulk-move stale unfulfilled orders to "misc" (panel-only, never touches Shopify) ──
+// Old unfulfilled orders sitting in new/confirmed/partial_collected/hold skew the
+// "pending" dashboard stat and clutter the Bulk Shipping queue forever. This moves
+// our own order_stage record to 'misc' (a terminal stage already excluded from both)
+// — it does NOT cancel, refund, or otherwise touch the order on Shopify.
+async function findStaleUnfulfilled(beforeIso) {
+  const orders = await mdb.collection('orders').find({
+    fulfillment_status: { $ne: 'fulfilled' },
+    cancelled_at: null,
+    created_at: { $lt: beforeIso },
+  }, { projection: { shopify_id: 1, name: 1, created_at: 1, total_price: 1, _id: 0 } }).toArray();
+  const stages = await mdb.collection('order_stage').find({}, { projection: { shopify_id: 1, stage: 1, _id: 0 } }).toArray();
+  const stageMap = Object.fromEntries(stages.map(s => [s.shopify_id, s.stage]));
+  const PENDING_STAGES = new Set(['new', 'confirmed', 'partial_collected', 'hold']);
+  return orders.filter(o => PENDING_STAGES.has(stageMap[o.shopify_id] || 'new'));
+}
+
+app.get('/admin/orders/stale-pending-preview', adminAuth, async (req, res) => {
+  try {
+    const before = req.query.before || '2026-11-01T00:00:00.000Z';
+    const matches = await findStaleUnfulfilled(before);
+    res.json({ count: matches.length, total_value: matches.reduce((s, o) => s + parseFloat(o.total_price || 0), 0), orders: matches.slice(0, 500) });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/admin/orders/bulk-move-stale-to-misc', adminAuth, async (req, res) => {
+  try {
+    const before = req.body?.before || '2026-11-01T00:00:00.000Z';
+    const matches = await findStaleUnfulfilled(before);
+    for (const o of matches) {
+      await OS.upsert(o.shopify_id, { stage: 'misc', updated_at: new Date().toISOString(), misc_reason: 'stale_unfulfilled_pre_cutoff' });
+    }
+    auditLog('admin', 'bulk_move_stale_to_misc', before, { count: matches.length });
+    res.json({ ok: true, moved: matches.length });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 app.get('/admin/orders/pending-shipment', adminAuth, async (req, res) => {
   try {
     const orders = await mdb.collection('orders').find({
