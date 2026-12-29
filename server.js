@@ -2394,6 +2394,23 @@ app.post('/webhooks/orders/updated', async (req, res) => {
   } catch(e) { console.error('[orders/updated] error:', e.message); }
 });
 
+// TEMPORARY — triggers Meta's SMS/voice OTP for re-registering the phone number
+// after it dropped Cloud API registration (#133010). Gated by the verify token
+// so it's not wide open. Remove once registration is confirmed working again.
+app.post('/debug/wa-request-code', async (req, res) => {
+  if (req.query.key !== WA_CLOUD_VERIFY_TOKEN) return res.sendStatus(403);
+  try {
+    const method = req.query.method === 'voice' ? 'voice' : 'sms';
+    const r = await fetch(`${WA_CLOUD_API}/${WA_CLOUD_PHONE_ID}/request_code`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${WA_CLOUD_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code_method: method, language: 'en' }),
+    });
+    const data = await r.json();
+    res.status(r.status).json(data);
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ─── WhatsApp Cloud API inbound webhook (Confirm/Cancel button taps) ─────────
 // Meta's handshake — set this URL + WA_CLOUD_VERIFY_TOKEN in Meta Business Manager → WhatsApp → Configuration.
 app.get('/webhooks/whatsapp-cloud', (req, res) => {
