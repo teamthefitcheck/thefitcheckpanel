@@ -1089,7 +1089,9 @@ async function sendWACtaUrl(phone10, { body, displayText, url, header, footer })
       body: JSON.stringify({ messaging_product: 'whatsapp', to: `91${phone10}`, type: 'interactive', interactive }),
     });
     const data = await res.json();
-    return { sent: !!data?.messages?.[0]?.id, data };
+    const messageId = data?.messages?.[0]?.id;
+    if (!messageId) console.error('[sendWACtaUrl] failed:', JSON.stringify(data));
+    return { sent: !!messageId, data };
   } catch (e) { console.error('[sendWACtaUrl] error:', e.message); return { sent: false }; }
 }
 
@@ -1111,7 +1113,9 @@ async function sendWAList(phone10, { header, body, footer, buttonText, rows }) {
       body: JSON.stringify({ messaging_product: 'whatsapp', to: `91${phone10}`, type: 'interactive', interactive }),
     });
     const data = await res.json();
-    return { sent: !!data?.messages?.[0]?.id, data };
+    const messageId = data?.messages?.[0]?.id;
+    if (!messageId) console.error('[sendWAList] failed:', JSON.stringify(data));
+    return { sent: !!messageId, data };
   } catch (e) { console.error('[sendWAList] error:', e.message); return { sent: false }; }
 }
 
