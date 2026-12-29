@@ -1071,6 +1071,122 @@ async function sendWACloudTemplate({ phone10, templateName, lang, headerImageUrl
   }
 }
 
+// Free-form interactive CTA-URL message — a real tappable link button,
+// deliverable within the open 24h session (same window as sendWAPlainText).
+async function sendWACtaUrl(phone10, { body, displayText, url, header, footer }) {
+  if (!waConfigured() || !phone10 || phone10.length !== 10) return { sent: false };
+  try {
+    const interactive = {
+      type: 'cta_url',
+      body: { text: body },
+      action: { name: 'cta_url', parameters: { display_text: displayText, url } },
+    };
+    if (header) interactive.header = { type: 'text', text: header };
+    if (footer) interactive.footer = { text: footer };
+    const res = await fetch(`${WA_CLOUD_API}/${WA_CLOUD_PHONE_ID}/messages`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${WA_CLOUD_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messaging_product: 'whatsapp', to: `91${phone10}`, type: 'interactive', interactive }),
+    });
+    const data = await res.json();
+    return { sent: !!data?.messages?.[0]?.id, data };
+  } catch (e) { console.error('[sendWACtaUrl] error:', e.message); return { sent: false }; }
+}
+
+// Free-form interactive LIST message — the tappable main menu. Row `id`s are
+// what come back in msg.interactive.list_reply.id on tap.
+async function sendWAList(phone10, { header, body, footer, buttonText, rows }) {
+  if (!waConfigured() || !phone10 || phone10.length !== 10) return { sent: false };
+  try {
+    const interactive = {
+      type: 'list',
+      body: { text: body },
+      action: { button: buttonText, sections: [{ rows }] },
+    };
+    if (header) interactive.header = { type: 'text', text: header };
+    if (footer) interactive.footer = { text: footer };
+    const res = await fetch(`${WA_CLOUD_API}/${WA_CLOUD_PHONE_ID}/messages`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${WA_CLOUD_TOKEN}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ messaging_product: 'whatsapp', to: `91${phone10}`, type: 'interactive', interactive }),
+    });
+    const data = await res.json();
+    return { sent: !!data?.messages?.[0]?.id, data };
+  } catch (e) { console.error('[sendWAList] error:', e.message); return { sent: false }; }
+}
+
+// ── Chat-support bot session (per phone) ──────────────────────────────────
+// Tracks which step of the menu flow (awaiting an order id for track /
+// return-exchange) a phone number is currently on. Expires after 1h of
+// inactivity so a stale session never traps a later, unrelated message.
+async function waBotSessionGet(phone10) {
+  const doc = await mdb.collection('wa_bot_sessions').findOne({ _id: phone10 });
+  if (!doc) return null;
+  if (Date.now() - new Date(doc.updated_at).getTime() > 60 * 60 * 1000) return null;
+  return doc;
+}
+async function waBotSessionSet(phone10, data) {
+  await mdb.collection('wa_bot_sessions').updateOne(
+    { _id: phone10 },
+    { $set: { ...data, updated_at: new Date().toISOString() } },
+    { upsert: true }
+  );
+}
+async function waBotSessionClear(phone10) {
+  await mdb.collection('wa_bot_sessions').deleteOne({ _id: phone10 });
+}
+
+function waMainMenuRows() {
+  return [
+    { id: 'track', title: 'Track Order', description: 'Check your order status' },
+    { id: 'rne', title: 'Return / Exchange', description: 'Start a return or exchange' },
+    { id: 'human', title: 'Talk to a Human', description: 'Connect with our support team' },
+  ];
+}
+async function waSendMainMenu(phone10) {
+  return sendWAList(phone10, {
+    header: 'FITCHECK',
+    body: 'How can we help you today?',
+    footer: 'Tap below to select',
+    buttonText: 'View Options',
+    rows: waMainMenuRows(),
+  });
+}
+
+// Sends a ticket-created alert to the admin WhatsApp number (settings.whatsapp_number)
+// and every configured support-staff number (settings.support_staff_wa_numbers).
+async function notifySupportStaff(text) {
+  try {
+    const settings = await mdb.collection('settings').findOne({}, { projection: { whatsapp_number: 1, support_staff_wa_numbers: 1, _id: 0 } });
+    const numbers = new Set();
+    const admin10 = normalizePhone(settings?.whatsapp_number || '');
+    if (admin10.length === 10) numbers.add(admin10);
+    for (const n of (settings?.support_staff_wa_numbers || [])) {
+      const n10 = normalizePhone(n);
+      if (n10.length === 10) numbers.add(n10);
+    }
+    await Promise.all([...numbers].map(n => sendWAPlainText(n, text)));
+  } catch (e) { console.error('[notifySupportStaff] error:', e.message); }
+}
+
+// Creates a support ticket, notifies admin + staff, and acks the customer.
+async function createSupportTicket({ phone, name, orderName, text }) {
+  const ticketId = `FC-${Date.now().toString(36).toUpperCase()}`;
+  await mdb.collection('support_tickets').insertOne({
+    ticket_id: ticketId, phone, name: name || null, order_name: orderName || null,
+    text: text || null, status: 'open', created_at: new Date().toISOString(),
+  });
+  const lines = [
+    `🎫 *New Support Ticket* ${ticketId}`,
+    `Phone: +91${phone}`,
+    name ? `Name: ${name}` : null,
+    orderName ? `Order: ${orderName}` : null,
+    text ? `Query: ${text}` : null,
+  ].filter(Boolean).join('\n');
+  await notifySupportStaff(lines);
+  return ticketId;
+}
+
 function waOrderAddressLine(order) {
   const addr = order.shipping_address || order.billing_address || {};
   return [addr.address1, addr.address2, addr.city, addr.province, addr.zip].filter(Boolean).join(', ');
@@ -2291,27 +2407,99 @@ app.post('/webhooks/whatsapp-cloud', async (req, res) => {
     const value = body?.entry?.[0]?.changes?.[0]?.value;
     const msg = value?.messages?.[0];
     if (msg) console.log(`[wa-inbound] received type=${msg.type} from=${msg.from}`);
-    if (!msg || msg.type !== 'button') return;
+    if (!msg) return;
 
-    const buttonText = (msg.button?.text || '').trim().toLowerCase();
-    const contextId = msg.context?.id; // wamid of the template message this reply is answering
-    if (!contextId) return;
+    // ── Confirm/Cancel order button taps (existing flow, unchanged) ──────
+    if (msg.type === 'button') {
+      const buttonText = (msg.button?.text || '').trim().toLowerCase();
+      const contextId = msg.context?.id; // wamid of the template message this reply is answering
+      if (!contextId) return;
 
-    const pending = await mdb.collection('wa_pending_confirm').findOne({ message_id: contextId });
-    if (!pending) { console.warn('[wa-inbound] no pending confirm session for', contextId); return; }
+      const pending = await mdb.collection('wa_pending_confirm').findOne({ message_id: contextId });
+      if (!pending) { console.warn('[wa-inbound] no pending confirm session for', contextId); return; }
 
-    if (buttonText.includes('confirm')) {
-      await shopifyRESTAddOrderTag(pending.shopify_id, '✅ Order Confirmed');
-      await sendWAPlainText(pending.phone, `Thanks! Your order *${pending.order_name}* is confirmed ✅`);
-      console.log(`[wa-inbound] ${pending.order_name} confirmed via WA button`);
-    } else if (buttonText.includes('cancel')) {
-      await shopifyRESTAddOrderTag(pending.shopify_id, '❌ Order Cancelled');
-      await shopifyREST(`/orders/${pending.shopify_id}/cancel.json`, { method: 'POST', body: JSON.stringify({ reason: 'customer', email: false }) });
-      await OS.upsert(pending.shopify_id, { stage: 'cancelled', updated_at: new Date().toISOString() });
-      await sendWAPlainText(pending.phone, `Your order *${pending.order_name}* has been cancelled ❌`);
-      console.log(`[wa-inbound] ${pending.order_name} cancelled via WA button`);
+      if (buttonText.includes('confirm')) {
+        await shopifyRESTAddOrderTag(pending.shopify_id, '✅ Order Confirmed');
+        await sendWAPlainText(pending.phone, `Thanks! Your order *${pending.order_name}* is confirmed ✅`);
+        console.log(`[wa-inbound] ${pending.order_name} confirmed via WA button`);
+      } else if (buttonText.includes('cancel')) {
+        await shopifyRESTAddOrderTag(pending.shopify_id, '❌ Order Cancelled');
+        await shopifyREST(`/orders/${pending.shopify_id}/cancel.json`, { method: 'POST', body: JSON.stringify({ reason: 'customer', email: false }) });
+        await OS.upsert(pending.shopify_id, { stage: 'cancelled', updated_at: new Date().toISOString() });
+        await sendWAPlainText(pending.phone, `Your order *${pending.order_name}* has been cancelled ❌`);
+        console.log(`[wa-inbound] ${pending.order_name} cancelled via WA button`);
+      }
+      await mdb.collection('wa_pending_confirm').deleteOne({ message_id: contextId });
+      return;
     }
-    await mdb.collection('wa_pending_confirm').deleteOne({ message_id: contextId });
+
+    // ── Chat-support menu bot (Track Order / Return & Exchange / Talk to Human) ──
+    if (msg.type === 'text' || msg.type === 'interactive') {
+      const phone = normalizePhone(msg.from || '');
+      if (phone.length !== 10) return;
+      const contact = (value.contacts || []).find(c => c.wa_id === msg.from);
+      const name = contact?.profile?.name || '';
+      const listRowId = msg.interactive?.list_reply?.id;
+      const text = (msg.text?.body || '').trim();
+
+      // Ignore common auto-reply/out-of-office bounces so the bot never loops.
+      if (/thank you for contacting|thanks for (reaching|contacting|messaging)|we.?ll get back|out of (office|hours)|auto.?reply/i.test(text)) return;
+
+      // If this phone has an open ticket awaiting human reply, don't let the
+      // bot re-engage — a staffer is expected to reply manually.
+      const openTicket = await mdb.collection('support_tickets').findOne({ phone, status: 'open' });
+      if (openTicket) return;
+
+      const session = await waBotSessionGet(phone);
+
+      if (listRowId === 'track') {
+        await waBotSessionSet(phone, { menu: 'awaiting_track' });
+        await sendWAPlainText(phone, 'Please enter your Order ID (e.g. 1234) to track it.');
+        return;
+      }
+      if (listRowId === 'rne') {
+        await waBotSessionSet(phone, { menu: 'awaiting_rne' });
+        await sendWAPlainText(phone, 'Please enter your Order ID (e.g. 1234) to start a return or exchange.');
+        return;
+      }
+      if (listRowId === 'human') {
+        await waBotSessionClear(phone);
+        const ticketId = await createSupportTicket({ phone, name, text: 'Customer tapped "Talk to a Human"' });
+        await sendWAPlainText(phone, `🎫 Ticket *${ticketId}* created — our team will reach out to you shortly.`);
+        return;
+      }
+
+      if (session?.menu === 'awaiting_track' || session?.menu === 'awaiting_rne') {
+        const orderQuery = text.replace(/^#/, '');
+        if (!orderQuery) { await sendWAPlainText(phone, 'Please enter a valid order ID.'); return; }
+        const found = await shopifyREST(`/orders.json?name=${encodeURIComponent('#' + orderQuery)}&status=any&limit=1`).catch(() => null);
+        const order = (found?.orders || [])[0];
+        await waBotSessionClear(phone);
+        if (!order) {
+          await sendWAPlainText(phone, `We couldn't find an order matching "${orderQuery}". Please check the Order ID and try again, or tap Talk to a Human.`);
+          return;
+        }
+        const orderSlug = encodeURIComponent(String(order.name).replace(/^#/, ''));
+        if (session.menu === 'awaiting_track') {
+          await sendWACtaUrl(phone, {
+            body: `Order *${order.name}* — here's your live tracking:`,
+            displayText: 'Track Order',
+            url: `${SERVER_URL}/track?order=${orderSlug}&contact=na`,
+          });
+        } else {
+          await sendWACtaUrl(phone, {
+            body: `Order *${order.name}* — start your return or exchange here:`,
+            displayText: 'Return / Exchange',
+            url: `${SERVER_URL}/returns?order=${orderSlug}&contact=na`,
+          });
+        }
+        return;
+      }
+
+      // No active session and not a recognized menu tap — show the main menu.
+      await waBotSessionClear(phone);
+      await waSendMainMenu(phone);
+    }
   } catch (e) { console.error('[wa-inbound] error:', e.message); }
 });
 
@@ -2972,6 +3160,34 @@ app.post('/admin/settings', adminAuth, async (req, res) => {
     await mdb.collection('settings').updateOne({}, { $set: update }, { upsert: true });
     res.json({ ok: true });
   } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ─── Support staff WhatsApp numbers (receive "Talk to a Human" ticket alerts) ──
+app.get('/admin/support-staff-wa', adminAuth, async (req, res) => {
+  const settings = await mdb.collection('settings').findOne({}, { projection: { support_staff_wa_numbers: 1, _id: 0 } });
+  res.json({ numbers: settings?.support_staff_wa_numbers || [] });
+});
+app.post('/admin/support-staff-wa', adminAuth, async (req, res) => {
+  try {
+    const { numbers } = req.body || {};
+    if (!Array.isArray(numbers)) return res.status(400).json({ error: 'numbers array required' });
+    const clean = numbers.map(n => normalizePhone(n)).filter(n => n.length === 10);
+    await mdb.collection('settings').updateOne({}, { $set: { support_staff_wa_numbers: clean, updated_at: new Date() } }, { upsert: true });
+    res.json({ ok: true, numbers: clean });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+// ─── Support tickets ("Talk to a Human") ─────────────────────────────────────
+app.get('/admin/support-tickets', adminAuth, async (req, res) => {
+  const tickets = await mdb.collection('support_tickets').find({}).sort({ created_at: -1 }).limit(200).toArray();
+  res.json(tickets);
+});
+app.put('/admin/support-tickets/:ticketId/close', adminAuth, async (req, res) => {
+  await mdb.collection('support_tickets').updateOne(
+    { ticket_id: req.params.ticketId },
+    { $set: { status: 'closed', closed_at: new Date().toISOString() } }
+  );
+  res.json({ ok: true });
 });
 
 app.post('/admin/change-password', adminAuth, async (req, res) => {

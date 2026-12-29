@@ -3508,6 +3508,9 @@ function Settings({ theme, setTheme, iconPreset, setIconPreset }) {
   const [holdRunning,setHoldRunning] = useState(false);
   const [msg,setMsg]         = useState(null);
   const [saving,setSaving]   = useState(false);
+  const [staffWaNumbers,setStaffWaNumbers] = useState([]);
+  const [newStaffWaNo,setNewStaffWaNo] = useState('');
+  const [tickets,setTickets] = useState([]);
 
   useEffect(()=>{
     apiFetch('/admin/staff').then(d=>setStaff(d||[]));
@@ -3516,9 +3519,27 @@ function Settings({ theme, setTheme, iconPreset, setIconPreset }) {
     apiFetch('/admin/sync-settings').then(d=>{ setSyncScope(d?.tracking_sync_scope||'100'); setEshipzEnabled(d?.eshipz_cron_enabled!==false); });
     apiFetch('/admin/audience-segments').then(d=>setSegments(d||[]));
     apiFetch('/admin/hold-settings').then(setHold).catch(()=>{});
+    apiFetch('/admin/support-staff-wa').then(d=>setStaffWaNumbers(d?.numbers||[])).catch(()=>{});
+    apiFetch('/admin/support-tickets').then(d=>setTickets(d||[])).catch(()=>{});
     setTagsLoading(true);
     apiFetch('/admin/shopify-tags').then(d=>setShopifyTags(d||[])).finally(()=>setTagsLoading(false));
   },[]);
+
+  const saveStaffWaNumbers = async (nums) => {
+    setStaffWaNumbers(nums);
+    try { await apiFetch('/admin/support-staff-wa',{method:'POST',body:JSON.stringify({numbers:nums})}); } catch(e){setMsg({type:'error',text:e.message});}
+  };
+  const addStaffWaNo = () => {
+    const n = newStaffWaNo.replace(/\D/g,'').slice(-10);
+    if(n.length!==10){ setMsg({type:'error',text:'Enter a valid 10-digit number'}); return; }
+    if(staffWaNumbers.includes(n)) { setNewStaffWaNo(''); return; }
+    saveStaffWaNumbers([...staffWaNumbers,n]); setNewStaffWaNo('');
+  };
+  const removeStaffWaNo = (n) => saveStaffWaNumbers(staffWaNumbers.filter(x=>x!==n));
+  const closeTicket = async (ticketId) => {
+    await apiFetch(`/admin/support-tickets/${ticketId}/close`,{method:'PUT'});
+    apiFetch('/admin/support-tickets').then(d=>setTickets(d||[]));
+  };
 
   const addStaff = async () => {
     setSaving(true); setMsg(null);
@@ -3596,7 +3617,7 @@ function Settings({ theme, setTheme, iconPreset, setIconPreset }) {
     <div>
       <div style={{marginBottom:20}}><h2 style={{fontSize:20,fontWeight:800}}>Settings</h2></div>
       <div style={{display:'flex',gap:4,marginBottom:18,flexWrap:'wrap'}}>
-        {[['staff','Staff'],['tags','Tag Mapping'],['audience','Audience'],['returns','Returns & Exchanges'],['hold','Auto Hold'],['sync','Tracking Sync'],['security','Security'],['store','Store'],['appearance','Appearance']].map(([id,label])=>(
+        {[['staff','Staff'],['tags','Tag Mapping'],['audience','Audience'],['returns','Returns & Exchanges'],['hold','Auto Hold'],['sync','Tracking Sync'],['support','WA Chat Support'],['security','Security'],['store','Store'],['appearance','Appearance']].map(([id,label])=>(
           <button key={id} onClick={()=>setTab(id)} style={{padding:'6px 12px',borderRadius:6,border:'1px solid '+(tab===id?'var(--pill-border-active)':'var(--border)'),background:tab===id?'var(--overlay-3)':'transparent',color:tab===id?'var(--text)':'var(--text-muted)',fontSize:12,fontWeight:600,cursor:'pointer'}}>{label}</button>
         ))}
       </div>
@@ -3660,6 +3681,41 @@ function Settings({ theme, setTheme, iconPreset, setIconPreset }) {
           ))}
           <div style={{marginTop:16}}>
             <button className="btn-primary btn-sm" onClick={saveTagMap} disabled={saving}>{saving?'Saving…':'Save Mappings'}</button>
+          </div>
+        </div>
+      )}
+
+      {tab==='support' && (
+        <div style={{display:'flex',gap:14,flexWrap:'wrap',alignItems:'flex-start'}}>
+          <div className="card" style={{maxWidth:380,flex:'1 1 300px'}}>
+            <div style={{fontWeight:700,marginBottom:6}}>Support Staff WhatsApp Numbers</div>
+            <p style={{fontSize:12,color:'var(--text-muted)',marginBottom:14,lineHeight:1.5}}>When a customer taps "Talk to a Human" on WhatsApp, a ticket is created and these numbers (plus your main WhatsApp number in Store settings) get notified instantly.</p>
+            <div style={{display:'flex',gap:8,marginBottom:14}}>
+              <input value={newStaffWaNo} onChange={e=>setNewStaffWaNo(e.target.value)} placeholder="10-digit number" style={{flex:1}}/>
+              <button className="btn-ghost btn-sm" onClick={addStaffWaNo}>Add</button>
+            </div>
+            {staffWaNumbers.length===0 && <div style={{color:'var(--text-muted)',fontSize:13}}>No staff numbers added yet.</div>}
+            {staffWaNumbers.map(n=>(
+              <div key={n} style={{display:'flex',alignItems:'center',justifyContent:'space-between',padding:'8px 0',borderBottom:'1px solid var(--border)'}}>
+                <div style={{fontSize:13,fontWeight:600}}>+91 {n}</div>
+                <button className="btn-danger btn-sm" onClick={()=>removeStaffWaNo(n)}>Remove</button>
+              </div>
+            ))}
+          </div>
+          <div className="card" style={{flex:'1 1 360px'}}>
+            <div style={{fontWeight:700,marginBottom:12}}>Support Tickets</div>
+            {tickets.length===0 && <div style={{color:'var(--text-muted)',fontSize:13}}>No tickets yet.</div>}
+            {tickets.map(t=>(
+              <div key={t.ticket_id} style={{padding:'10px 0',borderBottom:'1px solid var(--border)'}}>
+                <div style={{display:'flex',justifyContent:'space-between',alignItems:'center'}}>
+                  <div style={{fontWeight:700,fontSize:13}}>{t.ticket_id}</div>
+                  <span style={{fontSize:11,padding:'2px 8px',borderRadius:6,background:t.status==='open'?'#fee2e2':'#dcfce7',color:t.status==='open'?'#b91c1c':'#166534',fontWeight:700}}>{t.status}</span>
+                </div>
+                <div style={{fontSize:12,color:'var(--text-muted)',marginTop:2}}>+91 {t.phone}{t.name?` · ${t.name}`:''}{t.order_name?` · ${t.order_name}`:''}</div>
+                {t.text && <div style={{fontSize:12,marginTop:4}}>{t.text}</div>}
+                {t.status==='open' && <button className="btn-ghost btn-sm" style={{marginTop:6}} onClick={()=>closeTicket(t.ticket_id)}>Mark Closed</button>}
+              </div>
+            ))}
           </div>
         </div>
       )}
