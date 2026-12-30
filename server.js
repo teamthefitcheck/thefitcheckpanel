@@ -59,7 +59,7 @@ async function connectMongo() {
 // ─── Express ─────────────────────────────────────────────────────────────────
 const app = express();
 app.use('/webhooks', express.raw({ type: 'application/json' }));
-app.use(express.json());
+app.use(express.json({ limit: '15mb' }));
 app.use(express.static('.'));
 
 // CORS
