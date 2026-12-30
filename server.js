@@ -4059,6 +4059,71 @@ app.post('/admin/shipsagar/sync-settings', adminAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+// ─── Theme / homepage banner (admin-only, uses server's own Shopify token) ────
+app.get('/admin/theme/homepage-sections', adminAuth, async (req, res) => {
+  try {
+    const themesRes = await shopifyREST('/themes.json');
+    const theme = themesRes.themes.find(t => t.role === 'main');
+    if (!theme) return res.status(404).json({ error: 'No main theme found' });
+    const indexRes = await shopifyREST(`/themes/${theme.id}/assets.json?asset[key]=templates/index.json`);
+    const index = JSON.parse(indexRes.asset.value);
+    const sections = Object.entries(index.sections || {}).map(([key, s]) => ({
+      key, type: s.type, settings: s.settings,
+    }));
+    res.json({ theme_id: theme.id, order: index.order, sections });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
+app.post('/admin/theme/set-homepage-image', adminAuth, express.json({ limit: '15mb' }), async (req, res) => {
+  try {
+    const { theme_id, section_key, image_setting_key, image_base64, filename, mime_type } = req.body || {};
+    if (!theme_id || !section_key || !image_setting_key || !image_base64 || !filename)
+      return res.status(400).json({ error: 'theme_id, section_key, image_setting_key, image_base64, filename required' });
+
+    const buf = Buffer.from(image_base64, 'base64');
+    const staged = await shopifyGQL(`mutation($input: [StagedUploadInput!]!) {
+      stagedUploadsCreate(input: $input) {
+        stagedTargets { url resourceUrl parameters { name value } }
+        userErrors { message }
+      }
+    }`, { input: [{ resource: 'FILE', filename, mimeType: mime_type || 'image/png', httpMethod: 'POST', fileSize: String(buf.length) }] });
+    const target = staged.data?.stagedUploadsCreate?.stagedTargets?.[0];
+    const upErr = staged.data?.stagedUploadsCreate?.userErrors;
+    if (!target) return res.status(500).json({ error: 'stagedUploadsCreate failed', details: upErr });
+
+    const form = new FormData();
+    for (const p of target.parameters) form.append(p.name, p.value);
+    form.append('file', new Blob([buf], { type: mime_type || 'image/png' }), filename);
+    const uploadRes = await fetch(target.url, { method: 'POST', body: form });
+    if (!uploadRes.ok) return res.status(500).json({ error: 'Staged upload failed', status: uploadRes.status });
+
+    const created = await shopifyGQL(`mutation($files: [FileCreateInput!]!) {
+      fileCreate(files: $files) { files { id fileStatus ... on GenericFile { url } ... on MediaImage { image { url } } } userErrors { message } }
+    }`, { files: [{ originalSource: target.resourceUrl, contentType: 'IMAGE' }] });
+    const cErr = created.data?.fileCreate?.userErrors;
+    if (cErr?.length) return res.status(500).json({ error: 'fileCreate failed', details: cErr });
+    const fileId = created.data?.fileCreate?.files?.[0]?.id;
+
+    let fileUrl = null;
+    for (let i = 0; i < 10 && !fileUrl; i++) {
+      await new Promise(r => setTimeout(r, 1000));
+      const check = await shopifyGQL(`query($id: ID!) { node(id: $id) { ... on MediaImage { image { url } } } }`, { id: fileId });
+      fileUrl = check.data?.node?.image?.url || null;
+    }
+    if (!fileUrl) return res.status(500).json({ error: 'File processed but URL not ready yet, retry read shortly', file_id: fileId });
+
+    const indexRes = await shopifyREST(`/themes/${theme_id}/assets.json?asset[key]=templates/index.json`);
+    const index = JSON.parse(indexRes.asset.value);
+    if (!index.sections?.[section_key]) return res.status(404).json({ error: `Section ${section_key} not found` });
+    index.sections[section_key].settings[image_setting_key] = fileUrl;
+    await shopifyREST(`/themes/${theme_id}/assets.json`, {
+      method: 'PUT',
+      body: JSON.stringify({ asset: { key: 'templates/index.json', value: JSON.stringify(index, null, 2) } }),
+    });
+    res.json({ ok: true, file_id: fileId, file_url: fileUrl });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 // ─── Health ───────────────────────────────────────────────────────────────────
 app.get('/health', (req, res) => res.json({ ok: true, brand: BRAND_NAME, shop: SHOP_DOMAIN }));
 
