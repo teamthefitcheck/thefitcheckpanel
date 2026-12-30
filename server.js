@@ -4074,6 +4074,15 @@ app.get('/admin/theme/homepage-sections', adminAuth, async (req, res) => {
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
+app.get('/admin/theme/asset', adminAuth, async (req, res) => {
+  try {
+    const { theme_id, key } = req.query;
+    if (!theme_id || !key) return res.status(400).json({ error: 'theme_id, key required' });
+    const r = await shopifyREST(`/themes/${theme_id}/assets.json?asset[key]=${encodeURIComponent(key)}`);
+    res.json({ value: r.asset.value });
+  } catch (e) { res.status(500).json({ error: e.message }); }
+});
+
 app.post('/admin/theme/set-homepage-image', adminAuth, express.json({ limit: '15mb' }), async (req, res) => {
   try {
     const { theme_id, section_key, image_setting_key, image_base64, filename, mime_type } = req.body || {};
