@@ -4120,16 +4120,17 @@ app.post('/admin/theme/set-homepage-image', adminAuth, express.json({ limit: '15
       fileUrl = check.data?.node?.image?.url || null;
     }
     if (!fileUrl) return res.status(500).json({ error: 'File processed but URL not ready yet, retry read shortly', file_id: fileId });
+    const storedFilename = decodeURIComponent(fileUrl.split('/').pop().split('?')[0]);
 
     const indexRes = await shopifyREST(`/themes/${theme_id}/assets.json?asset[key]=templates/index.json`);
     const index = JSON.parse(indexRes.asset.value);
     if (!index.sections?.[section_key]) return res.status(404).json({ error: `Section ${section_key} not found` });
-    index.sections[section_key].settings[image_setting_key] = fileUrl;
+    index.sections[section_key].settings[image_setting_key] = `shopify://shop_images/${storedFilename}`;
     await shopifyREST(`/themes/${theme_id}/assets.json`, {
       method: 'PUT',
       body: JSON.stringify({ asset: { key: 'templates/index.json', value: JSON.stringify(index, null, 2) } }),
     });
-    res.json({ ok: true, file_id: fileId, file_url: fileUrl });
+    res.json({ ok: true, file_id: fileId, file_url: fileUrl, stored_filename: storedFilename });
   } catch (e) { res.status(500).json({ error: e.message }); }
 });
 
